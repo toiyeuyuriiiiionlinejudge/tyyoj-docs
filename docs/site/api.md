@@ -1,0 +1,144 @@
+# REST API v2, RBAC & Real-Time Interfaces
+
+All backend REST endpoints are served under `/api/v2/` behind Nginx Port `7729` (`http://localhost:7729/api/v2/`), with compatible auth aliases mounted under `/api/auth/`.
+
+---
+
+## 1. Authentication, Session Cookies & Admin Tiers
+
+- **Login, Registration & Profile**:
+  - `POST /api/v2/login` (aliases: `/api/v2/auth/login`, `/api/auth/login`, `/api/login`) — Argon2id + legacy Django PBKDF2 auto-upgrade.
+  - `POST /api/v2/register` (aliases: `/api/v2/auth/register`, `/api/auth/register`, `/api/register`; SPA route `/register`) — gated by persisted `misc_config('allow_registration')` (defaults to `true` when unset; managed via `PUT /api/v2/admin/config`).
+  - `GET/PATCH /api/v2/me` (aliases: `/api/v2/auth/me`, `/api/me`, `/api/auth/me`) and `POST /api/auth/logout` (`/api/v2/auth/logout`).
+  - Raw passwords bypass HTML/script-injection transforms so arbitrary printable symbols work cleanly alongside password complexity/HIBP checks, while non-password profile fields (`username`, `email`, `first_name`, `last_name`) enforce `reject_script_injection`.
+- **Sessions**: Both login and registration persist a bearer token in `user_tokens`, attach `Set-Cookie: tyyoj_session=<token>; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000` (`; Secure` when HTTPS is terminated), and return `{ status, token, user }` (registration also includes `activation_key` and the full `user` DTO). Both `tyyoj_session` and legacy `tyyoj_token` cookies, as well as `Authorization: Bearer`, are accepted.
+- **2FA**: TOTP provisioning & step anti-replay (`last_totp_step`), WebAuthn FIDO2 registration & monotonic `sign_count` verification.
+- **Role Hierarchy (`admin_tier`)**:
+  - `owner`: Full superuser + secret settings (`media_base_url`, `cloudflared` tunnel provisioning, admin tier assignment).
+  - `super_admin`: Platform administration, user bans/impersonation, judges, media quota management.
+  - `content_admin` & `curator`: Scoped authoring/curation and media storage quotas (2 GB / 512 MB defaults).
+  - Regular users receive generic sanitized error payloads without internal stack traces or PostgreSQL constraint leaks.
+
+---
+
+## 2. Core Endpoints Overview
+
+| Domain | Endpoints | Notes |
+|---|---|---|
+| **Health** | `GET /api/health`, `GET /api/v2/health` | Returns `environment` (`development` / `test` / `production`), `database`, `redis`, `online_judges` |
+| **Problems** | `GET/POST /api/v2/problems`, `GET/PUT/DELETE /api/v2/problem/{code}`, `POST /api/v2/problem/{code}/submit`, `PUT/DELETE /translations/{lang}`, `POST/GET /data` | Single-flight Redis cache, real extracted `samples`, server-backed `track_counts` (`intro`/`core`/`olympiad`/`peak`), `bracket_counts`, filtered `total`, per-viewer `is_solved`, numeric `difficulty_rating` (`0..=4000`, default `800`), `?min_rating=&max_rating=&sort=rating_asc\|rating_desc`, PDF statement URLs, `short_circuit` (default `false`), `testcase_visibility` (`case_verdict_only` default) |
+| **Users & Profiles** | `GET /api/v2/users`, `GET /api/v2/user/{username}` | Public rankings (excludes inactive/banned/unlisted users) and profile including `first_name`, `last_name`, `display_name_override`, `badges`, `display_badge`, and `rating_brackets` across 8 brackets |
+| **Submissions, Rejudge & IDE** | `POST /api/v2/problem/{code}/submit`, `GET /api/v2/submissions`, `GET /api/v2/submission/{id}`, `POST /api/v2/submission/{id}/rejudge` (`/abort`), `POST /api/v2/admin/problems/{code}/rejudge`, `POST /api/v2/contest/{key}/rejudge`, `POST /api/v2/ide/run`, `/api/v2/ide/cloud*` | Problem/contest submit (`201`, `status: "queued"`) and rejudge routes (`p3` Redis stream priority queue drained actively by `spawn_priority_job_scheduler` across `p0 > p1 > p2 > p3` with startup PEL recovery & judge-disconnect retry) reset stale testcase rows and Redis caches cleanly; `GET /submission/{id}` applies contest override & problem `testcase_visibility` (`summary_only`, `subtask_only`, `case_verdict_only`, `full_detail`) while `is_admin_view` gives staff/organizers full diagnostics (`judge_node`, `checker_feedback`, I/O previews); Podman Live IDE + Cloud Code Storage |
+| **Contests** | `GET/POST /api/v2/contests`, `GET/PUT/DELETE /api/v2/contest/{key}`, `/register`, `/participate`, `/scoreboard`, `/clarifications`, `/problem/{code}`, `/problem/{code}/submit` | 6 scoring formats, virtual/spectator/private access gating, Redis scoreboard cache, start-time problem gating |
+| **Contest Anti-Cheat** | `GET /api/v2/contest/{key}/anticheat`, `POST /flags/{flag_id}/dismiss`, `POST/DELETE /bans/{user_id}*`, `GET /api/v2/contest-id/{id}/can-admin` | Tokenized Winnowing plagiarism flags, auto/manual temporary contest bans (`403`), realtime ACL |
+| **Settings, Avatars & Backgrounds** | `GET/PUT /api/v2/user/settings`, `POST/DELETE /api/v2/user/settings/avatar`, `GET /avatars/{id}.webp`, `POST/DELETE /api/v2/me/background`, `PUT /api/v2/me/background/settings`, `GET /backgrounds/{sha256}.webp` | EXIF-stripped WebP pipelines: `min(dim, 512)` 1:1 avatars (`7d` cache) & proportional `<= 1920x1080` PNG/JPEG/WebP custom backgrounds (`1y` immutable cache, configurable opacity `20..95` & blur `0..24`) |
+| **Uploads & Media** | `POST /api/v2/uploads/init`, `PUT /uploads/{id}/chunk/{idx}`, `POST /uploads/{id}/complete`, `POST /api/media/upload`, `GET /media/{id}` | SHA-256 verified 2 MB chunks (256 MB cap), safe `inline` allowlist + `attachment` fallback |
+| **Judges GUI** | `GET /api/v2/status`, `GET/POST /api/v2/admin/judges`, `PUT/DELETE /admin/judges/{id}`, `POST /regenerate-key`, `POST /toggle-block` | 64-char CSPRNG key generation, `yaml` + Podman provisioning snippet generator |
+| **Cloudflared (Owner)** | `GET/PUT /api/v2/admin/cloudflared`, `POST /restart`, `GET /logs` | Encrypts tokens/credentials at rest, writes `0600` `config.yml`, manages `tyyoj-cloudflared` |
+| **Community & Defense** | `/api/v2/blogs*`, `/organizations*`, `/tickets*`, `/comments*`, `POST /api/v2/shorten` | Active `reject_script_injection` (`400 Bad Request`), SSRF validation on URLs |
+
+---
+
+## 3. Problem Difficulty Ratings & User Rating Brackets
+
+Problems use numeric `difficulty_rating` (`INTEGER`, `0..=4000`, default `800`) defined in `tyyoj-shared/src/difficulty.rs`, replacing legacy `problems.difficulty` (`1..=5` stars):
+
+| Rating Range | Canonical Tier | Color |
+|---|---|---|
+| `< 1200` | Newbie | Gray |
+| `1200–1399` | Pupil | Green |
+| `1400–1599` | Specialist | Cyan |
+| `1600–1899` | Expert | Blue |
+| `1900–2099` | Candidate Master | Violet |
+| `2100–2399` | Master | Orange |
+| `2400+` | Grandmaster | Red |
+
+- **Filtering & Sorting (`GET /api/v2/problems`)**:
+  - `?min_rating=<int>&max_rating=<int>` filters problems within the numeric rating range.
+  - `?sort=rating_asc` or `?sort=rating_desc` orders problems by `difficulty_rating`.
+- **Legacy `1..=5` Conversion**: Legacy `1..=5` star payloads and filter values automatically convert to `800`, `1200`, `1600`, `2000`, and `2400`.
+- **Profile Rating Brackets (`GET /api/v2/user/:username`)**: Returns `rating_brackets` across 8 brackets: `<1000`, `1000-1199`, `1200-1399`, `1400-1599`, `1600-1899`, `1900-2099`, `2100-2399`, and `2400+`.
+
+---
+
+## 4. Socket.IO Real-Time Protocol (`/socket.io/`)
+
+`tyyoj-realtime` multiplexes updates over authenticated WebSockets:
+- Handshake tokens (`auth.token`, `Authorization: Bearer`, `tyyoj_token`/`tyyoj_session` cookies) are validated at handshake when supplied (invalid tokens fail connection).
+- Public guests may subscribe only to public rooms (`judge_status_public`, `submissions_feed`, `contests_feed`, `submission:<id>`, `contest:<key>`).
+- Privileged rooms (`admin`, `judge_status_admin`, `user:<id>`, `contest_admin:<contest_id>`) enforce strict server-side ACLs without `is_staff` bypasses; `emit_submission_by_id` suppresses private drafts from public feeds and masks frozen contest verdicts (`?`); public judge telemetry (`judge_status_update`) strips internal hostnames, `/var/` paths, load averages, and slot diagnostics.
+- `contest_admin:<contest_id>` verifies membership via `/api/v2/auth/me` and `GET /api/v2/contest-id/{id}/can-admin` (allowing `owner`/`super_admin`/`is_superuser`, `moss_contest` permission, contest editors/organization admins, or contest role members) and streams live `anticheat_flag`, `anticheat_ban` (also emitted to `user:<user_id>`), and `contest_security_event` events.
+
+---
+
+## 5. TCP Judge Bridge Protocol (`:9999`)
+
+`tyyoj-backend` listens for `tyyoj-judge` workers on TCP port `9999` using big-endian `u32` length-prefixed zlib-compressed JSON (`!I` framing from `tyyoj-shared`). Every judge authenticates via constant-time key verification and receives `judge_connected:<name>` / `judge_disconnected:<name>` lifecycle synchronization.
+
+---
+
+## 6. Blog & Editorial API
+
+| Domain | Endpoints | Notes |
+|---|---|---|
+| **Blogs** | `GET /api/v2/blog` (`/blogs`) | List with `?page`, `?per_page`, `?tag`, `?org`, `?q`, `?global_only`, `?lang`; Redis single-flight `tyyoj:cache:blog:v1:` cache |
+| | `GET /api/v2/blog/meta` | Blog metadata overview |
+| | `GET /api/v2/blog/authors-lookup` | Map blog IDs to author user IDs |
+| | `GET/POST /api/v2/blog-tags` | Tag registry: list or create tags |
+| | `GET/PUT/DELETE /api/v2/blog/:slug` | Retrieve, update, delete blog by slug; SSRF validation on `og_image` (`http(s)://`, `/media/`, `/avatars/`); `ammonia` script-injection rejection |
+| | `GET/POST /api/v2/blog/:slug/comments` | Redis rate-limited comments; `DELETE /api/v2/blog/:slug/comments/:id` |
+| | `PUT/DELETE /api/v2/blog/:slug/translations/:lang` | Manage `vi`/`en` bilingual translations |
+| **Admin Blogs** | `GET/POST /api/v2/admin/blogs` | Admin CRUD for all blogs |
+| | `GET/PUT/DELETE /api/v2/admin/blogs/:id` | Admin edit/delete by ID |
+| | `GET/POST /api/v2/admin/blog-tags` | Admin tag registry |
+| | `DELETE /api/v2/admin/blog-tags/:id` | Admin delete tag; cascade reassignment |
+
+---
+
+## 7. Admin Account, Organization & Full-Site RBAC Model
+
+Every mutating or restricted endpoint enforces `401 Unauthorized` for guests and `403 Forbidden` when explicit ownership, organization admin status (`organization_admins` / `organization_members.is_admin`), contest role, or RBAC permissions (`view_user`, `add_user`, `change_user`, `delete_user`, `change_profile`, `view_group`, `add_group`, `change_group`, `delete_group`, etc.) are absent — generic `is_staff` or `curator` flags never bypass permission checks:
+
+| Scope | Endpoints | Security & Behavior |
+|---|---|---|
+| **Users Directory** | `GET/POST /api/v2/admin/users` | Paginated search/filter (`?q=&status=&tier=&page=&per_page=`), Argon2id creation, password strength/HIBP validation, script-injection & IP CIDR allowlist validation; tier/group/permission assignment requires `owner`/`super_admin`/`is_superuser` |
+| **User Studio** | `GET/PUT/DELETE /api/v2/admin/users/:id` | Full account, group RBAC (`user_groups`), direct `user_permissions`, extended profile (`first_name`, `last_name`, `display_name_override`, `badges`, `display_badge`, `comment_mute`, `is_unlisted`, `ban_reason`, `internal_notes`, `ip_allowlist`, `current_contest_id`); deactivating/banning revokes all active tokens across `user_tokens` & Redis; `change_profile` alone no longer grants `change_user` |
+| **Organizations** | `GET /api/v2/organization/:slug`, `PUT /settings`, `POST/DELETE /admins*`, `GET /billing` | Server computes explicit `can_*` & `is_*` capability flags (all `false` for guests); cross-org problem/contest/blog IDOR rejected (`403`); sole-admin leave/demotion lock (`400`) & capacity lock |
+| **Credentials & Avatar** | `POST /api/v2/admin/users/:id/password`, `/reset-2fa`, `DELETE /webauthn/:cred_id`, `DELETE /avatar` | Admin password reset validates password strength and immediately revokes active user sessions; strict `owner` `403 Forbidden` isolation prevents non-owners from viewing/editing/deleting any `owner` account or assigning `admin_tier = 'owner'` |
+| **RBAC Groups** | `GET/POST /api/v2/admin/groups` | List `auth_groups` + `group_permissions` and picker catalogs; create reusable RBAC permission groups |
+
+---
+
+## 8. Contest Anti-Cheat, Watermarking & Security Telemetry
+
+### 8.1 Organizer & Moderator Anti-Cheat APIs
+
+Contest settings on `contests` expose `anticheat_enabled` (default `true`), `anticheat_auto_ban` (`false`), `anticheat_similarity_threshold` (`0.85`, clamped `0.1..=1.0`), `anticheat_flag_threshold` (`3`, clamped `1..=100`), and `anticheat_ban_duration_minutes` (`60`, clamped `1..=43200`).
+
+| Endpoint | Authorization | Behavior |
+|---|---|---|
+| `GET /api/v2/contest-id/{id}/can-admin` | Authenticated contest admin/staff | Returns `{ allowed: true }` (`403` otherwise) for `tyyoj-realtime` `contest_admin:<contest_id>` ACL validation |
+| `GET /api/v2/contest/{key}/anticheat` | Contest organizer / staff / `moss_contest` | Returns `config`, up to `200` `flags` (with matched submission source snippets), and `200` `bans` |
+| `POST /api/v2/contest/{key}/anticheat/flags/{flag_id}/dismiss` | Contest organizer / staff / `moss_contest` | Marks a similarity flag `status = 'dismissed'` with `reviewed_at` and `reviewed_by` |
+| `POST /api/v2/contest/{key}/anticheat/bans/{user_id}/ban` | Contest organizer / staff / `moss_contest` | Issues a manual temporary submission ban (`reason` XSS-checked, `duration_minutes` clamped `1..=43200`) and emits `anticheat_ban` |
+| `POST /api/v2/contest/{key}/anticheat/bans/{user_id}/unban` (`DELETE .../bans/{user_id}`) | Contest organizer / staff / `moss_contest` | Deactivates active temporary anti-cheat bans (`is_active = FALSE`, sets `unbanned_at` and `unbanned_by`) |
+
+### 8.2 Contest Problem Gating & Submissions
+
+- **`GET /api/v2/contest/{key}/problem/{code}`** (and `GET /api/v2/problem/{code}?contest={key}`):
+  - Rejects unauthenticated guests (`401`) and non-privileged callers without contest visibility, active non-disqualified registration (`contest_registrations`), or `NOW() >= start_time` (respecting personal/virtual start times; `403`).
+  - Attaches per-user `contest_banned_until` status without adding client screenshot-blocking overlays or watermarks.
+- **`POST /api/v2/contest/{key}/problem/{code}/submit`**: Rejects active anti-cheat (`contest_anticheat_bans`) or permanent (`contest_banned_users`) contest bans with `403 Forbidden` (including `banned_until` for temporary bans), and runs the tokenized Winnowing similarity scan for non-staff submissions when `anticheat_enabled` is true.
+
+---
+
+## 9. Live IDE Cloud Code Storage & Problem Test Runner
+
+- **Unified Multi-Testcase Runner (`POST /api/v2/ide/run`)**: Both `/liveide` and `/problem/{code}` share the multi-testcase Expected/Diff/Stderr runner (`Output`, line-by-line `Diff` highlighting trailing whitespace, and clickable compiler line diagnostics).
+- **Cloud Code Storage Endpoints (`/api/v2/ide/cloud`)**:
+  - `GET /api/v2/ide/cloud`: Lists the caller's files sorted by `is_pinned DESC, updated_at DESC` (supports `?q=`, `?folder=`, `?language=`), plus distinct `folders` and `quota`.
+  - `GET /api/v2/ide/cloud/{id}`: Retrieves `{ id, folder, filename, language, source_code, testcases, is_pinned, size_bytes, created_at, updated_at }` owned by `auth_user.id`.
+  - `POST /api/v2/ide/cloud`: Creates a new cloud file (`201 Created`) preserving raw programming syntax (`<iostream>`, `<`, `>`) verbatim while sanitizing `filename`/`folder` metadata (`400 Bad Request` on traversal or script tags).
+  - `PUT /api/v2/ide/cloud/{id}`: Updates file metadata, code, testcases, or pin status, recomputing `size_bytes` and `updated_at`.
+  - `DELETE /api/v2/ide/cloud/{id}`: Permanently deletes a cloud file (`{ deleted: true }`).
+- **Ownership & Quotas**: Guests receive `401 Unauthorized`; cross-user access returns `404 Not Found`. Regular accounts are limited to `100` files, `256 KB` per file, and `5 MB` total (`413 Payload Too Large`), while `owner` accounts have unlimited storage.

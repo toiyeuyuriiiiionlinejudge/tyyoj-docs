@@ -1,0 +1,144 @@
+# REST API v2, Phân Quyền RBAC & Giao Thức Thời Gian Thực
+
+Tất cả điểm cuối API được hợp nhất sau cổng Nginx **`7729`** tại `/api/v2/` (`http://localhost:7729/api/v2/`), kèm các đường dẫn xác thực tương thích tại `/api/auth/`.
+
+---
+
+## 1. Xác Thực, Cookie Phiên & Phân Cấp Quản Trị
+
+- **Đăng nhập, Đăng ký & Hồ sơ**:
+  - `POST /api/v2/login` (bí danh: `/api/v2/auth/login`, `/api/auth/login`, `/api/login`) — Argon2id + tự nâng cấp PBKDF2 cũ từ Django.
+  - `POST /api/v2/register` (bí danh: `/api/v2/auth/register`, `/api/auth/register`, `/api/register`; tuyến SPA `/register`) — kiểm soát bởi cờ bền vững `misc_config('allow_registration')` (mặc định `true` khi chưa cấu hình; quản lý qua `PUT /api/v2/admin/config`).
+  - `GET/PATCH /api/v2/me` (bí danh: `/api/v2/auth/me`, `/api/me`, `/api/auth/me`) và `POST /api/auth/logout` (`/api/v2/auth/logout`).
+  - Mật khẩu thô được miễn trừ khỏi các bộ lọc biến đổi HTML/script-injection để mọi ký tự in được tùy ý hoạt động chính xác cùng kiểm tra độ mạnh/HIBP, trong khi các trường không phải mật khẩu (`username`, `email`, `first_name`, `last_name`) vẫn bị kiểm tra bởi `reject_script_injection`.
+- **Phiên làm việc**: Cả đăng nhập và đăng ký đều lưu bearer token vào `user_tokens`, gắn `Set-Cookie: tyyoj_session=<token>; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000` (bổ sung `; Secure` khi chạy sau HTTPS), và trả về `{ status, token, user }` (đăng ký kèm `activation_key` và DTO `user` đầy đủ). Cả cookie `tyyoj_session`, cookie cũ `tyyoj_token` và `Authorization: Bearer` đều được chấp nhận.
+- **Xác thực 2 lớp (2FA)**: Cấp phát TOTP chống phát lại theo bước thời gian (`last_totp_step`) và đăng ký WebAuthn FIDO2 kiểm tra tăng đơn điệu `sign_count`.
+- **Phân cấp Admin (`admin_tier`)**:
+  - `owner`: Toàn quyền hệ thống + cấu hình nhạy cảm (`media_base_url`, cấp phát đường hầm `cloudflared`, phân quyền `admin_tier`).
+  - `super_admin`: Quản trị nền tảng, khóa/mạo danh người dùng, quản lý máy chấm, định mức lưu trữ media.
+  - `content_admin` & `curator`: Soạn thảo/kiểm duyệt nội dung theo phạm vi và hạn mức lưu trữ (mặc định 2 GB / 512 MB).
+  - Người dùng thường luôn nhận thông báo lỗi đã được làm sạch, tuyệt đối không rò rỉ stack trace hay ràng buộc nội bộ PostgreSQL.
+
+---
+
+## 2. Danh Mục Điểm Cuối Chính
+
+| Phân hệ | Điểm cuối chính | Ghi chú |
+|---|---|---|
+| **Kiểm tra sức khỏe** | `GET /api/health`, `GET /api/v2/health` | Trả về `environment` (`development` / `test` / `production`), `database`, `redis`, `online_judges` |
+| **Bài tập** | `GET/POST /api/v2/problems`, `GET/PUT/DELETE /api/v2/problem/{code}`, `POST /api/v2/problem/{code}/submit`, `PUT/DELETE /translations/{lang}`, `POST/GET /data` | Cache Redis single-flight, trích xuất `samples` thật, bộ đếm chuẩn máy chủ `track_counts`, `bracket_counts`, `total`, cờ `is_solved` theo người xem, `difficulty_rating` dạng số (`0..=4000`, mặc định `800`), `?min_rating=&max_rating=&sort=rating_asc\|rating_desc`, URL PDF đề bài, `short_circuit` (mặc định `false`), `testcase_visibility` (mặc định `case_verdict_only`) |
+| **Người dùng & Hồ sơ** | `GET /api/v2/users`, `GET /api/v2/user/{username}` | Bảng xếp hạng công khai (ẩn tài khoản chưa kích hoạt/bị khóa/ẩn danh sách) và hồ sơ kèm `first_name`, `last_name`, `display_name_override`, `badges`, `display_badge` cùng `rating_brackets` qua 8 mức rating |
+| **Chấm bài, Chấm lại & Live IDE** | `POST /api/v2/problem/{code}/submit`, `GET /api/v2/submissions`, `GET /api/v2/submission/{id}`, `POST /api/v2/submission/{id}/rejudge` (`/abort`), `POST /api/v2/admin/problems/{code}/rejudge`, `POST /api/v2/contest/{key}/rejudge`, `POST /api/v2/ide/run`, `/api/v2/ide/cloud*` | Nộp bài (`201`, `status: "queued"`) và chấm lại (`p3` trên hàng đợi ưu tiên `p0 > p1 > p2 > p3` được `spawn_priority_job_scheduler` xử lý liên tục, khôi phục PEL khi khởi động & thử lại khi máy chấm mất kết nối) tự xóa sạch dữ liệu test/cache cũ trước khi phát live `submission_update`; `GET /submission/{id}` áp dụng ghi đè từ kỳ thi (`contests.testcase_visibility`) và cấp `is_admin_view` (`judge_node`, `checker_feedback`, xem trước I/O) cho quản trị viên/BTC; Sandbox Live IDE Podman + Kho mã Đám mây |
+| **Kỳ thi** | `GET/POST /api/v2/contests`, `GET/PUT/DELETE /api/v2/contest/{key}`, `/register`, `/participate`, `/scoreboard`, `/clarifications`, `/problem/{code}`, `/problem/{code}/submit` | 6 thể thức tính điểm, kiểm soát truy cập thi ảo/khán giả/riêng tư, cache bảng điểm Redis, kiểm soát giờ bắt đầu mở đề |
+| **Chống Gian Lận Kỳ Thi** | `GET /api/v2/contest/{key}/anticheat`, `POST /flags/{flag_id}/dismiss`, `POST/DELETE /bans/{user_id}*`, `GET /api/v2/contest-id/{id}/can-admin` | Cờ đạo văn Winnowing theo token, cấm nộp bài kỳ thi tự động/thủ công (`403`), kiểm tra ACL realtime |
+| **Cài đặt, Avatar & Hình nền** | `GET/PUT /api/v2/user/settings`, `POST/DELETE /api/v2/user/settings/avatar`, `GET /avatars/{id}.webp`, `POST/DELETE /api/v2/me/background`, `PUT /api/v2/me/background/settings`, `GET /backgrounds/{sha256}.webp` | Xử lý WebP xóa sạch EXIF: avatar 1:1 `<= 512px` (cache 7 ngày) và hình nền PNG/JPEG/WebP tỷ lệ gốc `<= 1920x1080` (cache bất biến 1 năm, chỉnh độ phủ `20..95` & độ mờ `0..24`) |
+| **Upload & Media** | `POST /api/v2/uploads/init`, `PUT /uploads/{id}/chunk/{idx}`, `POST /uploads/{id}/complete`, `POST /api/media/upload`, `GET /media/{id}` | Chia khối 2 MB kiểm tra SHA-256 (trần 256 MB), cho phép `inline` an toàn + fallback `attachment` |
+| **Máy chấm Web GUI** | `GET /api/v2/status`, `GET/POST /api/v2/admin/judges`, `PUT/DELETE /admin/judges/{id}`, `POST /regenerate-key`, `POST /toggle-block` | Sinh khóa CSPRNG 64 ký tự hex, xuất mẫu cấu hình `yaml` & đoạn lệnh Podman |
+| **Cloudflared (Owner)** | `GET/PUT /api/v2/admin/cloudflared`, `POST /restart`, `GET /logs` | Mã hóa token/credentials khi lưu trữ, ghi `config.yml` quyền `0600`, quản lý `tyyoj-cloudflared` |
+| **Cộng đồng & Bảo vệ** | `/api/v2/blogs*`, `/organizations*`, `/tickets*`, `/comments*`, `POST /api/v2/shorten` | Chủ động `reject_script_injection` (`400 Bad Request`), kiểm tra SSRF cho mọi URL |
+
+---
+
+## 3. Thang Độ Khó Bài Tập & Phân Bổ Theo Mức Rating
+
+Các bài tập sử dụng `problems.difficulty_rating` (`INTEGER`, `0..=4000`, mặc định `800`) định nghĩa trong `tyyoj-shared/src/difficulty.rs`, thay thế cột cũ `problems.difficulty` (`1..=5` sao):
+
+| Khoảng Rating | Bậc Chuẩn (Tier) | Màu Hiển Thị |
+|---|---|---|
+| `< 1200` | Newbie | Xám (Gray) |
+| `1200–1399` | Pupil | Xanh lá (Green) |
+| `1400–1599` | Specialist | Xanh lơ (Cyan) |
+| `1600–1899` | Expert | Xanh dương (Blue) |
+| `1900–2099` | Candidate Master | Tím (Violet) |
+| `2100–2399` | Master | Cam (Orange) |
+| `2400+` | Grandmaster | Đỏ (Red) |
+
+- **Lọc & Sắp xếp (`GET /api/v2/problems`)**:
+  - `?min_rating=<int>&max_rating=<int>` lọc bài tập trong khoảng rating dạng số.
+  - `?sort=rating_asc` hoặc `?sort=rating_desc` sắp xếp bài tập theo `difficulty_rating`.
+- **Tương thích ngược `1..=5`**: Giá trị đầu vào hoặc bộ lọc theo thang `1..=5` cũ tự động chuyển đổi sang `800`, `1200`, `1600`, `2000` và `2400`.
+- **Khoảng Rating Hồ Sơ (`GET /api/v2/user/:username`)**: Trả về `rating_brackets` qua 8 khoảng: `<1000`, `1000-1199`, `1200-1399`, `1400-1599`, `1600-1899`, `1900-2099`, `2100-2399` và `2400+`.
+
+---
+
+## 4. Giao Thức Thời Gian Thực Socket.IO (`/socket.io/`)
+
+`tyyoj-realtime` ghép kênh cập nhật qua kết nối WebSocket có xác thực:
+- Token khi bắt tay (`auth.token`, `Authorization: Bearer`, cookie `tyyoj_token`/`tyyoj_session`) được xác thực ngay lúc handshake khi được cung cấp (token không hợp lệ sẽ bị từ chối kết nối).
+- Khách công khai chỉ có thể đăng ký các phòng công khai (`judge_status_public`, `submissions_feed`, `contests_feed`, `submission:<id>`, `contest:<key>`).
+- Các phòng đặc quyền (`admin`, `judge_status_admin`, `user:<id>`, `contest_admin:<contest_id>`) cưỡng chế ACL nghiêm ngặt phía máy chủ không có ngoại lệ `is_staff`; `emit_submission_by_id` ẩn bài nộp nháp/riêng tư khỏi luồng công khai và che phán quyết kỳ thi đang đóng băng (`?`); telemetry công khai (`judge_status_update`) loại bỏ hostname nội bộ, đường dẫn `/var/`, mức tải CPU và thông số slot chẩn đoán.
+- Phòng `contest_admin:<contest_id>` xác thực quyền truy cập qua `/api/v2/auth/me` và `GET /api/v2/contest-id/{id}/can-admin` (cho phép `owner`/`super_admin`/`is_superuser`, quyền `moss_contest`, người chỉnh sửa kỳ thi/quản trị viên tổ chức hoặc thành viên ban tổ chức kỳ thi) và phát trực tiếp các sự kiện `anticheat_flag`, `anticheat_ban` (đồng thời gửi tới `user:<user_id>`) và `contest_security_event`.
+
+---
+
+## 5. Giao Thức TCP Bridge Cho Máy Chấm (`:9999`)
+
+`tyyoj-backend` lắng nghe kết nối từ các worker `tyyoj-judge` trên cổng TCP `9999` theo định dạng khung độ dài big-endian `u32` + JSON nén zlib (`!I` từ `tyyoj-shared`). Mỗi máy chấm xác thực khóa bí mật theo thời gian hằng số và đồng bộ trạng thái vòng đời qua các sự kiện `judge_connected:<name>` / `judge_disconnected:<name>`.
+
+---
+
+## 6. API Blog & Biên Tập
+
+| Phạm vi | Điểm cuối | Ghi chú |
+|---|---|---|
+| **Blogs** | `GET /api/v2/blog` (`/blogs`) | Liệt kê với `?page`, `?per_page`, `?tag`, `?org`, `?q`, `?global_only`, `?lang`; cache Redis single-flight `tyyoj:cache:blog:v1:` |
+| | `GET /api/v2/blog/meta` | Tổng quan metadata blog |
+| | `GET /api/v2/blog/authors-lookup` | Ánh xạ danh sách ID bài blog sang ID tác giả |
+| | `GET/POST /api/v2/blog-tags` | Danh bạ thẻ: liệt kê hoặc tạo thẻ |
+| | `GET/PUT/DELETE /api/v2/blog/:slug` | Lấy, cập nhật, xóa blog theo slug; kiểm tra SSRF trên `og_image` (`http(s)://`, `/media/`, `/avatars/`); từ chối script-injection qua `ammonia` |
+| | `GET/POST /api/v2/blog/:slug/comments` | Bình luận có giới hạn tốc độ Redis; `DELETE /api/v2/blog/:slug/comments/:id` |
+| | `PUT/DELETE /api/v2/blog/:slug/translations/:lang` | Quản lý bản dịch song ngữ `vi`/`en` |
+| **Blogs Quản trị** | `GET/POST /api/v2/admin/blogs` | Admin CRUD cho tất cả blog |
+| | `GET/PUT/DELETE /api/v2/admin/blogs/:id` | Admin sửa/xóa theo ID |
+| | `GET/POST /api/v2/admin/blog-tags` | Admin quản lý danh bạ thẻ |
+| | `DELETE /api/v2/admin/blog-tags/:id` | Admin xóa thẻ; gán lại hoặc xóa liên kết |
+
+---
+
+## 7. Mô Hình Phân Quyền Admin, Tổ Chức & RBAC Toàn Hệ Thống
+
+Mọi điểm cuối thay đổi dữ liệu hoặc giới hạn quyền đều trả về `401 Unauthorized` đối với khách chưa đăng nhập và `403 Forbidden` khi thiếu quyền sở hữu rõ ràng, quyền quản trị tổ chức (`organization_admins` / `organization_members.is_admin`), vai trò kỳ thi hoặc quyền RBAC (`view_user`, `add_user`, `change_user`, `delete_user`, `change_profile`, `view_group`, `add_group`, `change_group`, `delete_group`, v.v.) — cờ `is_staff` hoặc `curator` không bao giờ tự động vượt qua kiểm tra phân quyền:
+
+| Phạm vi | Điểm cuối | Bảo mật & Cơ chế |
+|---|---|---|
+| **Danh bạ Người dùng** | `GET/POST /api/v2/admin/users` | Tìm kiếm/lọc phân trang (`?q=&status=&tier=&page=&per_page=`), tạo tài khoản băm Argon2id, kiểm tra độ mạnh mật khẩu/HIBP, lọc script-injection & xác thực CIDR `ip_allowlist`; gán cấp bậc/nhóm/quyền yêu cầu `owner`/`super_admin`/`is_superuser` |
+| **User Studio** | `GET/PUT/DELETE /api/v2/admin/users/:id` | Quản lý đầy đủ tài khoản, nhóm quyền (`user_groups`), quyền trực tiếp (`user_permissions`), hồ sơ mở rộng (`first_name`, `last_name`, `display_name_override`, `badges`, `display_badge`, `comment_mute`, `is_unlisted`, `ban_reason`, `internal_notes`, `ip_allowlist`, `current_contest_id`); vô hiệu hóa hoặc khóa tài khoản thu hồi ngay mọi token trong `user_tokens` & Redis; chỉ có `change_profile` không còn tự động cấp `change_user` |
+| **Tổ chức** | `GET /api/v2/organization/:slug`, `PUT /settings`, `POST/DELETE /admins*`, `GET /billing` | Máy chủ tính toán tường minh các cờ khả năng `can_*` & `is_*` (luôn là `false` với khách); chặn IDOR bài tập/kỳ thi/blog chéo tổ chức (`403`); khóa rời/hạ cấp quản trị viên duy nhất (`400`) & khóa theo sức chứa |
+| **Xác thực & Avatar** | `POST /api/v2/admin/users/:id/password`, `/reset-2fa`, `DELETE /webauthn/:cred_id`, `DELETE /avatar` | Đặt lại mật khẩu kiểm tra chính sách an toàn và thu hồi toàn bộ phiên đang hoạt động; cơ chế cách ly `owner` nghiêm ngặt trả về `403 Forbidden` nếu non-owner cố xem/sửa/xóa tài khoản `owner` hoặc gán `admin_tier = 'owner'` |
+| **Nhóm quyền RBAC** | `GET/POST /api/v2/admin/groups` | Liệt kê `auth_groups`, `group_permissions` và danh mục chọn; tạo nhóm quyền RBAC tái sử dụng |
+
+---
+
+## 8. Chống Gian Lận Kỳ Thi, Thủy Vân & Telemetry Bảo Mật
+
+### 8.1 API Chống Gian Lận Cho Ban Tổ Chức
+
+Cấu hình trên `contests` gồm `anticheat_enabled` (mặc định `true`), `anticheat_auto_ban` (`false`), `anticheat_similarity_threshold` (`0.85`, giới hạn `0.1..=1.0`), `anticheat_flag_threshold` (`3`, giới hạn `1..=100`) và `anticheat_ban_duration_minutes` (`60`, giới hạn `1..=43200`).
+
+| Điểm cuối | Quyền hạn | Cơ chế |
+|---|---|---|
+| `GET /api/v2/contest-id/{id}/can-admin` | Quản trị viên / ban tổ chức kỳ thi | Trả về `{ allowed: true }` (`403` nếu không đủ quyền) phục vụ `tyyoj-realtime` xác thực ACL phòng `contest_admin:<contest_id>` |
+| `GET /api/v2/contest/{key}/anticheat` | Ban tổ chức / quyền `moss_contest` | Trả về `config`, tối đa `200` `flags` (kèm đoạn mã nguồn đối chiếu) và `200` `bans` |
+| `POST /api/v2/contest/{key}/anticheat/flags/{flag_id}/dismiss` | Ban tổ chức / quyền `moss_contest` | Đánh dấu cờ nghi vấn `status = 'dismissed'` kèm `reviewed_at` và `reviewed_by` |
+| `POST /api/v2/contest/{key}/anticheat/bans/{user_id}/ban` | Ban tổ chức / quyền `moss_contest` | Ban hành lệnh cấm nộp bài kỳ thi tạm thời thủ công (`reason` kiểm tra XSS, `duration_minutes` trong `1..=43200`) và phát sự kiện `anticheat_ban` |
+| `POST /api/v2/contest/{key}/anticheat/bans/{user_id}/unban` (`DELETE .../bans/{user_id}`) | Ban tổ chức / quyền `moss_contest` | Hủy hiệu lực các lệnh cấm tạm thời đang hoạt động (`is_active = FALSE`, ghi `unbanned_at` và `unbanned_by`) |
+
+### 8.2 Kiểm Soát Đề Bài Kỳ Thi & Nộp Bài
+
+- **`GET /api/v2/contest/{key}/problem/{code}`** (và `GET /api/v2/problem/{code}?contest={key}`):
+  - Từ chối khách chưa đăng nhập (`401`) và thí sinh thường chưa có quyền xem kỳ thi, chưa đăng ký hợp lệ/không bị truất quyền (`contest_registrations`), hoặc truy cập trước `start_time` (tôn trọng giờ bắt đầu cá nhân/thi ảo; `403`).
+  - Đính kèm trạng thái `contest_banned_until` theo người dùng và trả về nội dung đề bài nguyên vẹn, không nhúng thủy vân hay lớp chặn chụp màn hình.
+- **`POST /api/v2/contest/{key}/problem/{code}/submit`**: Từ chối lệnh cấm chống gian lận đang hoạt động (`contest_anticheat_bans`) hoặc cấm vĩnh viễn (`contest_banned_users`) với mã `403 Forbidden` (kèm `banned_until` cho lệnh cấm tạm thời), đồng thời chạy quét tương đồng Winnowing sau khi nộp bài đối với thí sinh thường khi `anticheat_enabled` bật.
+
+---
+
+## 9. Kho Mã Đám Mây Live IDE & Trình Chạy Thử Trên Trang Đề Bài
+
+- **Trình chạy thử đa test hợp nhất (`POST /api/v2/ide/run`)**: Cả `/liveide` và `/problem/{code}` đều dùng chung trình chạy thử với `Đầu vào (Stdin)`, `Kết quả mong đợi (Expected)` và 3 thẻ chẩn đoán (`Kết quả`, `So sánh Diff` làm nổi bật khoảng trắng cuối dòng, `Biên dịch / Lỗi` nhấn nhảy thẳng tới dòng lỗi).
+- **Các điểm cuối Kho Mã Đám Mây (`/api/v2/ide/cloud`)**:
+  - `GET /api/v2/ide/cloud`: Liệt kê tệp của người dùng hiện tại sắp xếp theo `is_pinned DESC, updated_at DESC` (hỗ trợ `?q=`, `?folder=`, `?language=`), kèm danh sách `folders` và `quota`.
+  - `GET /api/v2/ide/cloud/{id}`: Tải chi tiết `{ id, folder, filename, language, source_code, testcases, is_pinned, size_bytes, created_at, updated_at }` thuộc quyền sở hữu người gọi.
+  - `POST /api/v2/ide/cloud`: Tạo tệp Cloud mới (`201 Created`), giữ nguyên vẹn cú pháp lập trình (`<iostream>`, `<`, `>`) trong mã nguồn và kiểm tra hợp lệ `filename`/`folder`.
+  - `PUT /api/v2/ide/cloud/{id}`: Cập nhật tệp, thư mục, bộ test hoặc trạng thái ghim, tự động tính lại `size_bytes` và `updated_at`.
+  - `DELETE /api/v2/ide/cloud/{id}`: Xóa vĩnh viễn tệp Cloud (`{ deleted: true }`).
+- **Quyền sở hữu & Hạn mức**: Khách nhận `401 Unauthorized`; truy cập chéo tài khoản nhận `404 Not Found`. Tài khoản thường giới hạn `100` tệp, `256 KB`/tệp và `5 MB` tổng dung lượng (`413 Payload Too Large`); cấp `owner` không bị giới hạn.
