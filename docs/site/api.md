@@ -142,3 +142,21 @@ Contest settings on `contests` expose `anticheat_enabled` (default `true`), `ant
   - `PUT /api/v2/ide/cloud/{id}`: Updates file metadata, code, testcases, or pin status, recomputing `size_bytes` and `updated_at`.
   - `DELETE /api/v2/ide/cloud/{id}`: Permanently deletes a cloud file (`{ deleted: true }`).
 - **Ownership & Quotas**: Guests receive `401 Unauthorized`; cross-user access returns `404 Not Found`. Regular accounts are limited to `100` files, `256 KB` per file, and `5 MB` total (`413 Payload Too Large`), while `owner` accounts have unlimited storage.
+
+---
+
+## 10. System Error Logging, Secret Redaction & Role-Aware Diagnostics
+
+All `/api/*` error responses (`4xx`/`5xx`) and unhandled panics are captured centrally by `error_logger_middleware` into the PostgreSQL `system_error_logs` table (`010_system_error_logs.sql`) with a correlation code **`ERR-YYYYMMDD-XXXXXX`** (`error_id`) and automatic secret redaction (`[REDACTED]`):
+
+- **Strict DB-Verified Response Shaping**:
+  - **Guests, standard users, `content_admin`, `curator`**: Receive strictly generic safe error fields `{ "error": "...", "error_id": "ERR-..." }`, even if client requests inject spoofed headers or `?debug=1` query parameters.
+  - **Global Admins (`owner`, `super_admin`, `is_superuser`)**: Additionally receive `{ "subsystem", "detail", "diagnostics": { "step", "exit_code", "stderr", "stdout", "hint" } }` directly in error responses and inside `/admin?tab=logs`.
+
+| Endpoint | Authorization | Purpose |
+|---|---|---|
+| `POST /api/v2/client-errors` | Authenticated user (`20 / 60s` rate limit) | Write-only UI/API failure reporter returning `201 Created` `{ status: "recorded", error_id }` |
+| `GET /api/v2/admin/logs` | `RequireGlobalAdmin` (`owner` / `super_admin` / `is_superuser`) | Paginated search (`?q=&subsystem=&severity=&resolved=&page=&per_page=`) + 24h & open summary counters |
+| `GET /api/v2/admin/logs/{id}` | `RequireGlobalAdmin` | Inspect single entry with full scrubbed `admin_detail` and `diagnostics_json` |
+| `POST /api/v2/admin/logs/{id}/resolve` | `RequireGlobalAdmin` | Mark error log resolved/reopened (`is_resolved`, `resolved_at`, `resolved_by`) |
+| `DELETE /api/v2/admin/logs/prune` | `RequireGlobalAdmin` | Prune aged logs (`?older_than_days=<n>`, returns `{ deleted_count }`) |

@@ -74,3 +74,15 @@ To prevent `502 Bad Gateway` when `tyyoj-cloudflared` proxies traffic to `http:/
 - **Default Ingress Target**:
   - Catch/Service Rule: `http://tyyoj-nginx:7729`
   - Mandatory Trailing Catch-All: `http_status:404` (automatically validated/appended).
+
+---
+
+## 5. Production Rootless Podman Socket Control & Failure Diagnostics
+
+Inside rootless Compose deployments (`podman/podman-compose.prod.yml`), `tyyoj-backend-prod` does **not** rely exclusively on host `podman` CLI binaries or Podman-in-Podman. Instead:
+
+1. **Rootless Unix Socket Mount**:
+   - Both `scripts/deploy_prod_port7729.sh` and `scripts/stack_autostart.sh` automatically enable the user Podman API socket (`systemctl --user enable --now podman.socket`), resolve `PODMAN_SOCK` (`XDG_RUNTIME_DIR/podman/podman.sock`), and mount `${PODMAN_SOCK}:/run/podman/podman.sock:rw` into `tyyoj-backend-prod` with `PODMAN_SOCKET_PATH=/run/podman/podman.sock` and auto-detected `CLOUDFLARED_NETWORK`.
+2. **Direct HTTP-over-Unix-Socket Controller (`podman_socket.rs`)**:
+   - Container inspection, image pulls (`cloudflare/cloudflared:latest`), container creation/removal/restarts, and Docker-compat log streaming execute directly over the Unix socket API (with automatic host `podman` CLI fallback when running natively outside a container).
+   - After starting `tyyoj-cloudflared`, the backend waits `350ms` and immediately inspects container health; if `cloudflared` crashes on startup (e.g., invalid tunnel token, bad credentials, or origin DNS mismatch), it captures exit code + scrubbed container logs (`[REDACTED]`) and persists an incident in `system_error_logs` while returning `{ error, error_id, subsystem: "cloudflared", detail, diagnostics }` to `owner` callers.

@@ -142,3 +142,21 @@ Cấu hình trên `contests` gồm `anticheat_enabled` (mặc định `true`), `
   - `PUT /api/v2/ide/cloud/{id}`: Cập nhật tệp, thư mục, bộ test hoặc trạng thái ghim, tự động tính lại `size_bytes` và `updated_at`.
   - `DELETE /api/v2/ide/cloud/{id}`: Xóa vĩnh viễn tệp Cloud (`{ deleted: true }`).
 - **Quyền sở hữu & Hạn mức**: Khách nhận `401 Unauthorized`; truy cập chéo tài khoản nhận `404 Not Found`. Tài khoản thường giới hạn `100` tệp, `256 KB`/tệp và `5 MB` tổng dung lượng (`413 Payload Too Large`); cấp `owner` không bị giới hạn.
+
+---
+
+## 10. Nhật Ký Lỗi Hệ Thống, Che Bí Mật & Chẩn Đoán Theo Vai Trò
+
+Mọi phản hồi lỗi trên `/api/*` (`4xx`/`5xx`) và panic đều được `error_logger_middleware` ghi tập trung vào bảng PostgreSQL `system_error_logs` (`010_system_error_logs.sql`) kèm mã tra cứu duy nhất **`ERR-YYYYMMDD-XXXXXX`** (`error_id`) và tự động che chuỗi nhạy cảm thành `[REDACTED]`:
+
+- **Định Dạng Phản Hồi Kiểm Soát Bằng DB Role**:
+  - **Khách, người dùng thường, `content_admin`, `curator`**: Chỉ nhận `{ "error": "...", "error_id": "ERR-..." }` tuyệt đối không lộ chi tiết nội bộ, bất kể client giả mạo header hay tham số `?debug=1`.
+  - **Quản trị viên toàn quyền (`owner`, `super_admin`, `is_superuser`)**: Nhận thêm `{ "subsystem", "detail", "diagnostics": { "step", "exit_code", "stderr", "stdout", "hint" } }` ngay trong API và tại giao diện `/admin?tab=logs`.
+
+| Điểm cuối | Phân quyền | Chức năng |
+|---|---|---|
+| `POST /api/v2/client-errors` | Người dùng đã đăng nhập (giới hạn `20 / 60s`) | Ghi nhận lỗi phía trình duyệt dạng chỉ-ghi, trả về `201 Created` `{ status: "recorded", error_id }` |
+| `GET /api/v2/admin/logs` | `RequireGlobalAdmin` (`owner` / `super_admin` / `is_superuser`) | Tìm kiếm phân trang (`?q=&subsystem=&severity=&resolved=&page=&per_page=`) + bộ đếm tổng hợp 24h |
+| `GET /api/v2/admin/logs/{id}` | `RequireGlobalAdmin` | Xem chi tiết bản ghi gồm `admin_detail` và `diagnostics_json` đã che bí mật |
+| `POST /api/v2/admin/logs/{id}/resolve` | `RequireGlobalAdmin` | Đánh dấu đã xử lý / mở lại bản ghi lỗi (`is_resolved`, `resolved_at`, `resolved_by`) |
+| `DELETE /api/v2/admin/logs/prune` | `RequireGlobalAdmin` | Dọn dẹp bản ghi cũ (`?older_than_days=<n>`, trả về `{ deleted_count }`) |

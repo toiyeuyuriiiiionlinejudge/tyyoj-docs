@@ -54,3 +54,13 @@ Trước khi mở lại hoàn toàn dịch vụ:
 - Xoay vòng các bí mật bị ảnh hưởng (`TYYOJ_DATABASE_URL`, khóa bridge, token quản trị).
 - Chạy `tyyoj-infra/scripts/test_all.sh` và `test_sandbox_isolation.sh` để xác nhận toàn bộ rào chắn Rate Limit, SSRF, 2FA anti-replay và cô lập Podman hoạt động bình thường.
 - Lưu hồ sơ phân tích nguyên nhân gốc rễ (postmortem) và bổ sung test hồi quy tự động.
+
+## 6. Tra Cứu Lỗi Người Dùng Báo Cáo Bằng `error_id` (`/admin?tab=logs`)
+1. **Tìm Kiếm Theo Mã Tham Chiếu**:
+   Mở `/admin?tab=logs` (chỉ cấp `owner` / `super_admin`) và tìm theo mã `ERR-YYYYMMDD-XXXXXX` (`GET /api/v2/admin/logs?q=ERR-...`).
+2. **Kiểm Tra Chi Tiết Đã Che Bí Mật & Ngữ Cảnh**:
+   Mở rộng dòng sự cố để xem `user_id`, `request_method`, `request_path`, `admin_detail` và `diagnostics_json` (`step`, `exit_code`, `stderr`/`stdout` đã thay bằng `[REDACTED]` và `hint`).
+3. **Kiểm Tra Socket Podman Rootless Khi Lỗi Cloudflared**:
+   Nếu sự cố ở phân hệ `cloudflared` báo lỗi kết nối socket từ `tyyoj-backend-prod`, kiểm tra `systemctl --user status podman.socket` trên host và thử ping từ trong container (`podman exec tyyoj-backend-prod curl --unix-socket /run/podman/podman.sock -fsS http://d/_ping`).
+4. **Đánh Dấu Xử Lý & Dọn Dẹp**:
+   Nhấn **Đánh dấu đã xử lý** sau khi khắc phục xong (`POST /api/v2/admin/logs/{id}/resolve`) và dọn định kỳ các bản ghi cũ (`DELETE /api/v2/admin/logs/prune?older_than_days=30`).

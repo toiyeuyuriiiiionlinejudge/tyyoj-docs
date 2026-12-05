@@ -54,3 +54,13 @@ Before lifting maintenance controls:
 - Rotate affected credentials (`TYYOJ_DATABASE_URL`, bridge keys, admin tokens).
 - Run `tyyoj-infra/scripts/test_all.sh` against staging or verify HTTP headers, SSRF blocks, and Podman isolation (`test_sandbox_isolation.sh`).
 - Document root cause, timeline, and permanent regression tests in an internal postmortem.
+
+## 6. Triaging User-Reported Errors via `error_id` (`/admin?tab=logs`)
+1. **Look up the Incident by Reference ID**:
+   Open `/admin?tab=logs` (strictly `owner` / `super_admin`) and search by `ERR-YYYYMMDD-XXXXXX` (`GET /api/v2/admin/logs?q=ERR-...`).
+2. **Inspect Scrubbed Diagnostics & Affected User**:
+   Expand the matching row to view `user_id`, `request_method`, `request_path`, `admin_detail`, and `diagnostics_json` (`step`, `exit_code`, redacted `stderr`/`stdout`, and `hint`).
+3. **Verify Rootless Podman Socket for Cloudflared Incidents**:
+   If `subsystem == "cloudflared"` reports socket connectivity failures inside `tyyoj-backend-prod`, verify the host user socket is active (`systemctl --user status podman.socket`) and readable inside the container (`podman exec tyyoj-backend-prod curl --unix-socket /run/podman/podman.sock -fsS http://d/_ping`).
+4. **Mark Resolved & Prune**:
+   Click **Mark resolved** once remediated (`POST /api/v2/admin/logs/{id}/resolve`) and periodically prune aged records (`DELETE /api/v2/admin/logs/prune?older_than_days=30`).

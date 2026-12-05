@@ -72,3 +72,15 @@ Khi tắt (`enabled = false`), hệ thống lập tức dừng và xóa containe
 - **Vận chuyển & Edge**: `protocol` (`auto | quic | http2`), `edge-ip-version` (`auto | 4 | 6`), `ha-connections` (`1..8`), `loglevel`, `transport-loglevel`, `metrics` (`0.0.0.0:<port>`), `no-autoupdate`, `grace-period`, `retries`, `warp-routing`, `proxy_address`.
 - **Origin Request (`originRequest`)**: `connectTimeout`, `tlsTimeout`, `tcpKeepAlive`, `keepAliveConnections`, `keepAliveTimeout`, `noTLSVerify`, `disableChunkedEncoding`, `originServerName`, `httpHostHeader`.
 - **Đích Ingress mặc định**: `http://tyyoj-nginx:7729` kèm quy tắc chặn cuối bắt buộc `http_status:404`.
+
+---
+
+## 5. Điều Khiển Qua Podman Unix Socket & Chẩn Đoán Lỗi Production
+
+Trong triển khai Compose rootless (`podman/podman-compose.prod.yml`), container `tyyoj-backend-prod` không phụ thuộc vào binary CLI bên ngoài mà giao tiếp trực tiếp với daemon Podman của máy chủ:
+
+1. **Ánh Xạ Unix Socket Rootless**:
+   - Cả `scripts/deploy_prod_port7729.sh` và `scripts/stack_autostart.sh` tự động kích hoạt socket Podman người dùng (`systemctl --user enable --now podman.socket`), xác định đường dẫn động `PODMAN_SOCK` (`XDG_RUNTIME_DIR/podman/podman.sock`) và gắn `${PODMAN_SOCK}:/run/podman/podman.sock:rw` vào `tyyoj-backend-prod` kèm `PODMAN_SOCKET_PATH=/run/podman/podman.sock` và biến mạng `CLOUDFLARED_NETWORK`.
+2. **Bộ Điều Khiển HTTP Qua Unix Socket (`podman_socket.rs`)**:
+   - Mọi thao tác inspect mạng, kéo image (`cloudflare/cloudflared:latest`), tạo/xóa/khởi động lại container và đọc log Docker-compat chạy trực tiếp qua Unix socket (tự động fallback sang CLI `podman` khi backend chạy trực tiếp trên host).
+   - Sau khi khởi động `tyyoj-cloudflared`, backend đợi `350ms` để kiểm tra container có thoát sớm hay không; nếu đường hầm sập ngay khi bật (sai token, hỏng credentials, lệch mạng), hệ thống thu thập mã thoát + log container đã che bí mật (`[REDACTED]`), lưu sự cố vào `system_error_logs` và trả về `{ error, error_id, subsystem: "cloudflared", detail, diagnostics }` cho tài khoản `owner`.
