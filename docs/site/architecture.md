@@ -111,6 +111,7 @@ Problems are rated by `problems.difficulty_rating` (`INTEGER`, valid range `0..=
 
 - **Legacy Compatibility**: Incoming `1..=5` star payloads and query filters automatically map to `800`, `1200`, `1600`, `2000`, and `2400`.
 - **Profile Brackets**: `GET /api/v2/user/:username` returns `rating_brackets` across 8 brackets: `<1000`, `1000-1199`, `1200-1399`, `1400-1599`, `1600-1899`, `1900-2099`, `2100-2399`, and `2400+`.
+- **Account Elo Rating (`profiles.rating`)**: Newly registered and created accounts initialize unrated at `0` (`INTEGER DEFAULT 0 NOT NULL`) with neutral unrated styling. During a user's first rated contest, `tyyoj_shared::rating::calculate_ratings` internally seeds unrated entrants (`current_rating <= 0`) at `1500.0` solely inside expected-rank math so newcomers land accurately without skewing opponents or remaining near `0`.
 
 ---
 

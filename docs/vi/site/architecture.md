@@ -111,6 +111,7 @@ Mỗi bài tập sử dụng `problems.difficulty_rating` (`INTEGER`, miền gi�
 
 - **Tương thích ngược**: Dữ liệu đầu vào hoặc bộ lọc theo thang `1..=5` sao cũ được tự động quy đổi sang `800`, `1200`, `1600`, `2000` và `2400`.
 - **Thống kê hồ sơ**: `GET /api/v2/user/:username` trả về `rating_brackets` theo 8 nhóm: `<1000`, `1000-1199`, `1200-1399`, `1400-1599`, `1600-1899`, `1900-2099`, `2100-2399` và `2400+`.
+- **Chỉ số Elo tài khoản (`profiles.rating`)**: Tài khoản mới khởi tạo mặc định ở `0` (`INTEGER DEFAULT 0 NOT NULL`, hiển thị trung tính chưa xếp hạng). Trong kỳ thi tính điểm đầu tiên, `tyyoj_shared::rating::calculate_ratings` dùng mốc nội bộ `1500.0` cho thí sinh `rating <= 0` khi tính thứ hạng kỳ vọng để tránh sai lệch xác suất thắng và giúp điểm sau trận phản ánh đúng thực lực.
 
 ---
 
