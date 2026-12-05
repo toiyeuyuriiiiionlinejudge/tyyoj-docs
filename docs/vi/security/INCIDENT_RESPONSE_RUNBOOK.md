@@ -62,5 +62,7 @@ Trước khi mở lại hoàn toàn dịch vụ:
    Mở rộng dòng sự cố để xem `user_id`, `request_method`, `request_path`, `admin_detail` và `diagnostics_json` (`step`, `exit_code`, `stderr`/`stdout` đã thay bằng `[REDACTED]` và `hint`).
 3. **Kiểm Tra Socket Podman Rootless Khi Lỗi Cloudflared**:
    Nếu sự cố ở phân hệ `cloudflared` báo lỗi kết nối socket từ `tyyoj-backend-prod`, kiểm tra `systemctl --user status podman.socket` trên host và thử ping từ trong container (`podman exec tyyoj-backend-prod curl --unix-socket /run/podman/podman.sock -fsS http://d/_ping`).
-4. **Đánh Dấu Xử Lý & Dọn Dẹp**:
+4. **Kiểm Tra Lỗi `IE` Ở Phân Hệ `ide` / `judge`**:
+   Xác minh `/api/health` trả về `ide_runner: "up"` và `online_judges >= 1`, kiểm tra container `tyyoj-ide-runner-prod` trên mạng nội bộ `tyyoj-ide-net`, đảm bảo không còn container rác `tyyoj-judge-tyyoj-judge-*` thiếu `tmpfs /tmp` hay `TYYOJ_PROBLEMS_DIR`, rồi đối chiếu chi tiết trong `/admin?tab=logs`.
+5. **Đánh Dấu Xử Lý & Dọn Dẹp**:
    Nhấn **Đánh dấu đã xử lý** sau khi khắc phục xong (`POST /api/v2/admin/logs/{id}/resolve`) và dọn định kỳ các bản ghi cũ (`DELETE /api/v2/admin/logs/prune?older_than_days=30`).

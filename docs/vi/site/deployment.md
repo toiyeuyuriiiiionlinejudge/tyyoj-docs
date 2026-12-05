@@ -43,7 +43,8 @@ podman-compose --env-file ../.env.production -f podman-compose.prod.yml up -d --
 ### Thành Phần Chính
 - **`nginx` (`tyyoj-nginx-prod`)**: Lắng nghe `7729:7729`, giữ nguyên `$http_host`, bật CSP `script-src 'self'`, phục vụ trực tiếp `/docs/`, `/static/`, `/logo.webp` và cache phản hồi KaTeX/Camo.
 - **`tyyoj-backend-prod`**: Kết nối nội bộ PostgreSQL (`tyyoj_pg_data`) & Redis (`tyyoj_redis_data`), gắn volume `tyyoj_problems_data:/var/problems`, `tyyoj_media_data:/var/lib/tyyoj/media`, `tyyoj_avatars_data:/var/lib/tyyoj/media/avatars`, `tyyoj_cloudflared_data:/var/lib/tyyoj/cloudflared`, chạy với `TYYOJ_ENV=production`.
-- **`tyyoj-judge-prod`**: Cô lập biên dịch/chấm bài bằng POSIX `rlimit`/`prlimit`, process group, đo RSS qua `/proc/<pid>/status` và `wait4`.
+- **`tyyoj-ide-runner-prod`**: Dịch vụ HTTP Live IDE độc lập không đặc quyền (`cổng 8090`) trên mạng cô lập nội bộ `tyyoj-ide-net` (`internal: true`, `cap_drop: [ALL]`, `no-new-privileges: true`, `/work` `tmpfs`), xác thực bằng `IDE_RUNNER_SECRET` và không có truy cập mạng ngoài.
+- **`tyyoj-judge-prod`**: Cô lập biên dịch/chấm bài bằng POSIX `rlimit`/`prlimit`, process group, đo RSS qua `/proc/<pid>/status`, `wait4` và gắn chung volume dữ liệu test `problems_data:/var/problems:ro,Z`.
 - **`tyyoj-realtime-prod`, `tyyoj-media-prod` & `tyyoj-docs-prod`**: Các dịch vụ Node.js / tĩnh phi trạng thái dùng chung Redis `7.4` (`DB 0`) và báo cáo trường `environment: TYYOJ_ENV` trên `/health`.
 
 ---

@@ -62,5 +62,7 @@ Before lifting maintenance controls:
    Expand the matching row to view `user_id`, `request_method`, `request_path`, `admin_detail`, and `diagnostics_json` (`step`, `exit_code`, redacted `stderr`/`stdout`, and `hint`).
 3. **Verify Rootless Podman Socket for Cloudflared Incidents**:
    If `subsystem == "cloudflared"` reports socket connectivity failures inside `tyyoj-backend-prod`, verify the host user socket is active (`systemctl --user status podman.socket`) and readable inside the container (`podman exec tyyoj-backend-prod curl --unix-socket /run/podman/podman.sock -fsS http://d/_ping`).
-4. **Mark Resolved & Prune**:
+4. **Verify Dedicated `tyyoj-ide-runner` & Judge `IE` Incidents (`subsystem == "ide"` or `"judge"`)**:
+   Check `/api/health` (`ide_runner: "up"`, `online_judges >= 1`), verify `tyyoj-ide-runner-prod` container health and `tyyoj-ide-net` wiring, ensure no stale orphan `tyyoj-judge-tyyoj-judge-*` containers lack `/tmp` tmpfs or `TYYOJ_PROBLEMS_DIR`, and inspect redacted details in `/admin?tab=logs`.
+5. **Mark Resolved & Prune**:
    Click **Mark resolved** once remediated (`POST /api/v2/admin/logs/{id}/resolve`) and periodically prune aged records (`DELETE /api/v2/admin/logs/prune?older_than_days=30`).

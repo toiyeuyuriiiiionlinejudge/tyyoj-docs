@@ -34,7 +34,8 @@
    └── /api/, /media/, /avatars/ ──────► [tyyoj-backend :8000]
                                            ├── PostgreSQL 17 (:5432, pool=50, 001_consolidated_schema.sql)
                                            ├── Redis 7.4 (:6379, rate limit + single-flight cache + locks)
-                                           ├── Podman (`tyyoj-runner` IDE & `tyyoj-cloudflared`)
+                                           ├── Podman (`tyyoj-cloudflared` + rootless `podman.socket`)
+                                           ├── HTTP Proxy (`tyyoj-ide-net`, internal) ──► [tyyoj-ide-runner :8090]
                                            └── TCP Bridge (:9999, !I + zlib JSON) ◄──► [tyyoj-judge]
 ```
 

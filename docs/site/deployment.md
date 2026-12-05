@@ -43,7 +43,8 @@ podman-compose --env-file ../.env.production -f podman-compose.prod.yml up -d --
 ### Container Highlights
 - **`nginx` (`tyyoj-nginx-prod`)**: Exposes `7729:7729`, preserves `$http_host`, enforces strict CSP (`script-src 'self'`), serves static `/static/`, `/docs/`, `/logo.webp`, and caches math SVG + Camo assets.
 - **`tyyoj-backend-prod`**: Connects to internal PostgreSQL (`tyyoj_pg_data`) and Redis (`tyyoj_redis_data`), mounts persistent `tyyoj_problems_data:/var/problems`, `tyyoj_media_data:/var/lib/tyyoj/media`, `tyyoj_avatars_data:/var/lib/tyyoj/media/avatars`, and `tyyoj_cloudflared_data:/var/lib/tyyoj/cloudflared`. Runs with `TYYOJ_ENV=production`.
-- **`tyyoj-judge-prod`**: Runs isolated compilation/execution with POSIX `rlimit`/`prlimit`, process-group isolation, `/proc/<pid>/status` memory polling, and `wait4` telemetry.
+- **`tyyoj-ide-runner-prod`**: Dedicated unprivileged HTTP Live IDE sandbox (`port 8090`) on internal-only `tyyoj-ide-net` (`internal: true`, `cap_drop: [ALL]`, `no-new-privileges: true`, `/work` `tmpfs`), authenticated via `IDE_RUNNER_SECRET` with zero outbound network access.
+- **`tyyoj-judge-prod`**: Runs isolated compilation/execution with POSIX `rlimit`/`prlimit`, process-group isolation, `/proc/<pid>/status` memory polling, `wait4` telemetry, and `problems_data:/var/problems:ro,Z` shared testcase storage.
 - **`tyyoj-realtime-prod`, `tyyoj-media-prod` & `tyyoj-docs-prod`**: Stateless Node.js / static services sharing Redis `7.4` (`DB 0`) with `/health` exposing `environment: TYYOJ_ENV`.
 
 ---
