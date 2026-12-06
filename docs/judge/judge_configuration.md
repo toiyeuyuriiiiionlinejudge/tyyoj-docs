@@ -19,3 +19,11 @@ TYYOJ implements strict kernel-level memory monitoring:
    - The peak memory consumed is recorded and reported back to backend and frontend.
    - Unless `short_circuit: true` is explicitly configured on the problem or batch (`problems.short_circuit` defaults to `false`), remaining testcases continue evaluating so full diagnostics, per-case metrics, and up to 512-character checker/I/O previews are preserved; failed batches still award `0` batch points when partial points are disabled for that batch.
 4. **Worker Attribution & Diagnostics**: Each graded submission records the executing `judge_name` and structured per-case `case_number`, `batch_id`, `max_points`, `checker_feedback`, `input_preview`, `expected_preview`, and `output_preview` (bounded at 512 characters).
+
+---
+
+## Bundled `testlib.h` & Partial Point Checkers (`quitp`)
+
+- **Zero-Network Local Header**: `testlib.h` is bundled directly in `tyyoj-shared/assets/testlib.h` and installed at `/usr/local/include/testlib.h` inside both `tyyoj-judge` and `tyyoj-ide-runner` containers (with an embedded compile-time fallback for host test environments).
+- **Strict Custom Checker Failure Semantics**: Problems specifying `custom`, `bridged`, or `themis` checkers (or a non-empty `custom_checker_file`) never fall back to standard diff evaluation if the checker source or compiled binary is missing or fails to compile (`IE` verdict + structured diagnostics).
+- **Partial Scoring (`PA`)**: Exit codes from `testlib.h` map `0` -> `AC`, `1` -> `WA`, `2`/`4` -> `WA` (presentation/dirt), `3` -> `IE` (checker failure), and `7` (`quitp()`) -> `PA` with fractional ratio extraction (both direct `0.0..=1.0` weights and percentage strings such as `0.5000%`).

@@ -26,9 +26,9 @@ Tất cả điểm cuối API được hợp nhất sau cổng Nginx **`7729`** 
 | Phân hệ | Điểm cuối chính | Ghi chú |
 |---|---|---|
 | **Kiểm tra sức khỏe** | `GET /api/health`, `GET /api/v2/health` | Trả về `environment` (`development` / `test` / `production`), `database`, `redis`, `ide_runner` (`up` / `down`), `online_judges` |
-| **Bài tập** | `GET/POST /api/v2/problems`, `GET/PUT/DELETE /api/v2/problem/{code}`, `POST /api/v2/problem/{code}/submit`, `PUT/DELETE /translations/{lang}`, `POST/GET /data` | Cache Redis single-flight, trích xuất `samples` thật, bộ đếm chuẩn máy chủ `track_counts`, `bracket_counts`, `total`, cờ `is_solved` theo người xem, `difficulty_rating` dạng số (`0..=4000`, mặc định `800`), `?min_rating=&max_rating=&sort=rating_asc\|rating_desc`, URL PDF đề bài chọn từ Thư viện Media tập trung, `short_circuit` (mặc định `false`), `testcase_visibility` (mặc định `case_verdict_only`) |
+| **Bài tập** | `GET/POST /api/v2/problems`, `GET/POST /api/v2/admin/problems`, `GET/PUT/DELETE /api/v2/problem/{code}`, `POST /api/v2/problem/{code}/submit`, `GET /my-last-submission`, `POST /api/v2/admin/problems/{code}/checker`, `PUT/DELETE /translations/{lang}`, `POST/GET /data` | Cache Redis single-flight, tạo nhanh tối giản (`code` + `name` -> `201 Created`), `difficulty_rating` cho phép `NULL` (**Chưa xác định** hoặc `1..=4000`), `?unrated=true`, `?min_rating=&max_rating=&sort=rating_asc\|rating_desc` (`NULLS LAST`), biên dịch tức thì custom checker (`testlib.h` đóng gói nội bộ), siêu dữ liệu `io_method`/`io_input_file`/`io_output_file`, `last_submission` theo người gọi, `short_circuit` (`false` mặc định), `testcase_visibility` (`case_verdict_only` mặc định) |
 | **Người dùng & Hồ sơ** | `GET /api/v2/users`, `GET /api/v2/user/{username}`, `GET/PUT/PATCH /api/v2/me/profile` | Bảng xếp hạng công khai (ẩn tài khoản chưa kích hoạt/bị khóa/ẩn danh sách) và hồ sơ đầy đủ (`first_name`, `last_name`, `display_name_override`, `school`, `website_url`, múi giờ IANA `timezone`, `default_language`, `ui_language`, `bio`/`about`, `badges`, `display_badge`, `rating_brackets`) |
-| **Chấm bài, Chấm lại & Live IDE** | `POST /api/v2/problem/{code}/submit`, `GET /api/v2/submissions`, `GET /api/v2/submission/{id}`, `POST /api/v2/submission/{id}/rejudge` (`/abort`), `POST /api/v2/admin/problems/{code}/rejudge`, `POST /api/v2/contest/{key}/rejudge`, `POST /api/v2/ide/run`, `/api/v2/ide/cloud*` | Nộp bài (`201`, `status: "queued"`) và chấm lại (`p3` trên hàng đợi ưu tiên `p0 > p1 > p2 > p3`) tự xóa dữ liệu test/cache cũ; `GET /submission/{id}` che chi tiết `IE` nội bộ với người dùng thường và ghi log sự cố `judge`/`ide` vào `system_error_logs`; dịch vụ `tyyoj-ide-runner` cô lập riêng biệt + Kho mã Đám mây |
+| **Chấm bài, Chấm lại & Live IDE** | `POST /api/v2/problem/{code}/submit`, `GET /api/v2/submissions`, `GET /api/v2/problem/{code}/submission/{hash}`, `GET /api/v2/submission/{id_or_hash}`, `POST /api/v2/submission/{id_or_hash}/rejudge` (`/abort`), `POST /api/v2/admin/problems/{code}/rejudge`, `POST /api/v2/contest/{key}/rejudge`, `POST /api/v2/ide/run`, `/api/v2/ide/cloud*` | Nộp bài (`201`, `status: "queued"`) cấp mã băm SHA-256 64 ký tự `public_id` + 7 ký tự `short_id` cùng `problem_code` (hỗ trợ phán quyết thành phần `PA` từ `testlib.h` `quitp()`); tra cứu chấp nhận `/{problemCode}/submission/{hash}`, tiền tố `>=7` ký tự hoặc ID số cũ; hàng đợi ưu tiên `p0 > p1 > p2 > p3`; `tyyoj-ide-runner` đảm nhiệm cả Live IDE cô lập và biên dịch custom checker |
 | **Kỳ thi** | `GET/POST /api/v2/contests`, `GET/PUT/DELETE /api/v2/contest/{key}`, `/register`, `/participate`, `/scoreboard`, `/clarifications`, `/problem/{code}`, `/problem/{code}/submit` | 6 thể thức tính điểm, kiểm soát truy cập thi ảo/khán giả/riêng tư, cache bảng điểm Redis, kiểm soát giờ bắt đầu mở đề |
 | **Chống Gian Lận Kỳ Thi** | `GET /api/v2/contest/{key}/anticheat`, `POST /flags/{flag_id}/dismiss`, `POST/DELETE /bans/{user_id}*`, `GET /api/v2/contest-id/{id}/can-admin` | Cờ đạo văn Winnowing theo token, cấm nộp bài kỳ thi tự động/thủ công (`403`), kiểm tra ACL realtime |
 | **Cài đặt, Avatar & Hình nền** | `GET/PATCH/PUT /api/v2/user/settings`, `GET/PUT /api/v2/me/profile`, `POST/DELETE /api/v2/user/settings/avatar`, `GET /avatars/{id}.webp`, `POST/DELETE /api/v2/me/background`, `PUT /api/v2/me/background/settings`, `GET /backgrounds/{sha256}.webp` | Xử lý WebP xóa sạch EXIF: avatar 1:1 `<= 512px` và hình nền `<= 1920x1080`, đồng thời lưu đầy đủ thông tin hồ sơ cá nhân & múi giờ IANA |
@@ -42,11 +42,12 @@ Tất cả điểm cuối API được hợp nhất sau cổng Nginx **`7729`** 
 
 ## 3. Thang Độ Khó Bài Tập & Phân Bổ Theo Mức Rating
 
-Các bài tập sử dụng `problems.difficulty_rating` (`INTEGER`, `0..=4000`, mặc định `800`) định nghĩa trong `tyyoj-shared/src/difficulty.rs`, thay thế cột cũ `problems.difficulty` (`1..=5` sao):
+Các bài tập sử dụng `problems.difficulty_rating` (`INTEGER NULL DEFAULT NULL`, `1..=4000`, `NULL` = **Chưa xác định**) định nghĩa trong `tyyoj-shared/src/difficulty.rs`, thay thế cột cũ `problems.difficulty` (`1..=5` sao):
 
 | Khoảng Rating | Bậc Chuẩn (Tier) | Màu Hiển Thị |
 |---|---|---|
-| `< 1200` | Newbie | Xám (Gray) |
+| `NULL` / `<= 0` | Chưa xác định | Xám trung tính (Slate/Zinc) |
+| `1–1199` | Newbie | Xám (Gray) |
 | `1200–1399` | Pupil | Xanh lá (Green) |
 | `1400–1599` | Specialist | Xanh lơ (Cyan) |
 | `1600–1899` | Expert | Xanh dương (Blue) |
@@ -55,9 +56,10 @@ Các bài tập sử dụng `problems.difficulty_rating` (`INTEGER`, `0..=4000`,
 | `2400+` | Grandmaster | Đỏ (Red) |
 
 - **Lọc & Sắp xếp (`GET /api/v2/problems`)**:
+  - `?unrated=true` lọc riêng các bài tập chưa xác định độ khó (`difficulty_rating IS NULL`).
   - `?min_rating=<int>&max_rating=<int>` lọc bài tập trong khoảng rating dạng số.
-  - `?sort=rating_asc` hoặc `?sort=rating_desc` sắp xếp bài tập theo `difficulty_rating`.
-- **Tương thích ngược `1..=5`**: Giá trị đầu vào hoặc bộ lọc theo thang `1..=5` cũ tự động chuyển đổi sang `800`, `1200`, `1600`, `2000` và `2400`.
+  - `?sort=rating_asc` hoặc `?sort=rating_desc` sắp xếp theo `difficulty_rating` với `NULLS LAST` (đưa bài *Chưa xác định* xuống cuối danh sách).
+- **Tương thích ngược `1..=5`**. Giá trị đầu vào hoặc bộ lọc theo thang `1..=5` cũ tự động chuyển đổi sang `800`, `1200`, `1600`, `2000` và `2400`.
 - **Khoảng Rating Hồ Sơ (`GET /api/v2/user/:username`)**: Trả về `rating_brackets` qua 8 khoảng: `<1000`, `1000-1199`, `1200-1399`, `1400-1599`, `1600-1899`, `1900-2099`, `2100-2399` và `2400+`.
 
 ---
@@ -66,8 +68,8 @@ Các bài tập sử dụng `problems.difficulty_rating` (`INTEGER`, `0..=4000`,
 
 `tyyoj-realtime` ghép kênh cập nhật qua kết nối WebSocket có xác thực:
 - Token khi bắt tay (`auth.token`, `Authorization: Bearer`, cookie `tyyoj_token`/`tyyoj_session`) được xác thực ngay lúc handshake khi được cung cấp (token không hợp lệ sẽ bị từ chối kết nối).
-- Khách công khai chỉ có thể đăng ký các phòng công khai (`judge_status_public`, `submissions_feed`, `contests_feed`, `submission:<id>`, `contest:<key>`).
-- Các phòng đặc quyền (`admin`, `judge_status_admin`, `user:<id>`, `contest_admin:<contest_id>`) cưỡng chế ACL nghiêm ngặt phía máy chủ không có ngoại lệ `is_staff`; `emit_submission_by_id` ẩn bài nộp nháp/riêng tư khỏi luồng công khai và che phán quyết kỳ thi đang đóng băng (`?`); telemetry công khai (`judge_status_update`) loại bỏ hostname nội bộ, đường dẫn `/var/`, mức tải CPU và thông số slot chẩn đoán.
+- Khách công khai chỉ có thể đăng ký các phòng công khai (`judge_status_public`, `submissions_feed`, `contests_feed`, `submission:<id>`, `submission:<public_id>`, `contest:<key>`).
+- Các phòng đặc quyền (`admin`, `judge_status_admin`, `user:<id>`, `contest_admin:<contest_id>`) cưỡng chế ACL nghiêm ngặt phía máy chủ không có ngoại lệ `is_staff`; `emit_submission_by_id` giữ đầy đủ `public_id`, `short_id` và `problem_code` trong sự kiện `submission_update`, ẩn bài nộp nháp/riêng tư khỏi luồng công khai và che phán quyết kỳ thi đang đóng băng (`?`); telemetry công khai (`judge_status_update`) loại bỏ hostname nội bộ, đường dẫn `/var/`, mức tải CPU và thông số slot chẩn đoán.
 - Phòng `contest_admin:<contest_id>` xác thực quyền truy cập qua `/api/v2/auth/me` và `GET /api/v2/contest-id/{id}/can-admin` (cho phép `owner`/`super_admin`/`is_superuser`, quyền `moss_contest`, người chỉnh sửa kỳ thi/quản trị viên tổ chức hoặc thành viên ban tổ chức kỳ thi) và phát trực tiếp các sự kiện `anticheat_flag`, `anticheat_ban` (đồng thời gửi tới `user:<user_id>`) và `contest_security_event`.
 
 ---

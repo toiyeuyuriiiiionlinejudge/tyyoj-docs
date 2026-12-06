@@ -26,9 +26,9 @@ All backend REST endpoints are served under `/api/v2/` behind Nginx Port `7729` 
 | Domain | Endpoints | Notes |
 |---|---|---|
 | **Health** | `GET /api/health`, `GET /api/v2/health` | Returns `environment` (`development` / `test` / `production`), `database`, `redis`, `ide_runner` (`up` / `down`), `online_judges` |
-| **Problems** | `GET/POST /api/v2/problems`, `GET/PUT/DELETE /api/v2/problem/{code}`, `POST /api/v2/problem/{code}/submit`, `PUT/DELETE /translations/{lang}`, `POST/GET /data` | Single-flight Redis cache, real extracted `samples`, server-backed `track_counts` (`intro`/`core`/`olympiad`/`peak`), `bracket_counts`, filtered `total`, per-viewer `is_solved`, numeric `difficulty_rating` (`0..=4000`, default `800`), `?min_rating=&max_rating=&sort=rating_asc\|rating_desc`, PDF statement URLs picked from the centralized Media Library, `short_circuit` (default `false`), `testcase_visibility` (`case_verdict_only` default) |
+| **Problems** | `GET/POST /api/v2/problems`, `GET/POST /api/v2/admin/problems`, `GET/PUT/DELETE /api/v2/problem/{code}`, `POST /api/v2/problem/{code}/submit`, `GET /my-last-submission`, `POST /api/v2/admin/problems/{code}/checker`, `PUT/DELETE /translations/{lang}`, `POST/GET /data` | Single-flight Redis cache, minimal creation (`code` + `name` -> `201 Created`), nullable `difficulty_rating` (`NULL` = Unrated / `Chưa xác định` or `1..=4000`), `?unrated=true`, `?min_rating=&max_rating=&sort=rating_asc\|rating_desc` (`NULLS LAST`), immediate custom checker compile-on-upload (`testlib.h` bundled offline), `io_method`/`io_input_file`/`io_output_file`, caller-scoped `last_submission`, `short_circuit` (`false` default), `testcase_visibility` (`case_verdict_only` default) |
 | **Users & Profiles** | `GET /api/v2/users`, `GET /api/v2/user/{username}`, `GET/PUT/PATCH /api/v2/me/profile` | Public rankings (excludes inactive/banned/unlisted users) and complete profile fields (`first_name`, `last_name`, `display_name_override`, `school`, `website_url`, `timezone` IANA-validated, `default_language`, `ui_language`, sanitized `bio`/`about`, `badges`, `display_badge`, `rating_brackets`) |
-| **Submissions, Rejudge & IDE** | `POST /api/v2/problem/{code}/submit`, `GET /api/v2/submissions`, `GET /api/v2/submission/{id}`, `POST /api/v2/submission/{id}/rejudge` (`/abort`), `POST /api/v2/admin/problems/{code}/rejudge`, `POST /api/v2/contest/{key}/rejudge`, `POST /api/v2/ide/run`, `/api/v2/ide/cloud*` | Problem/contest submit (`201`, `status: "queued"`) and rejudge routes (`p3` Redis stream priority queue drained actively by `spawn_priority_job_scheduler` across `p0 > p1 > p2 > p3` with startup PEL recovery & judge-disconnect retry) reset stale testcase rows and Redis caches cleanly; `GET /submission/{id}` applies contest override & problem `testcase_visibility` and hides raw `IE` container diagnostics from regular users while persisting `judge`/`ide` `IE` logs in `system_error_logs`; dedicated `tyyoj-ide-runner` Live IDE + Cloud Code Storage |
+| **Submissions, Rejudge & IDE** | `POST /api/v2/problem/{code}/submit`, `GET /api/v2/submissions`, `GET /api/v2/problem/{code}/submission/{hash}`, `GET /api/v2/submission/{id_or_hash}`, `POST /api/v2/submission/{id_or_hash}/rejudge` (`/abort`), `POST /api/v2/admin/problems/{code}/rejudge`, `POST /api/v2/contest/{key}/rejudge`, `POST /api/v2/ide/run`, `/api/v2/ide/cloud*` | Submit (`201`, `status: "queued"`) issues deterministic 64-char SHA-256 `public_id` + 7-char `short_id` alongside `problem_code` (`PA` partial verdict supported for `testlib.h` `quitp()`); submission lookup resolves canonical `problem_code` + 64-char hash, unique `>=7`-char prefix, or legacy numeric ID; `p3` priority rejudge queue drained actively across `p0 > p1 > p2 > p3`; `tyyoj-ide-runner` handles both isolated Live IDE execution and custom checker compilation |
 | **Contests** | `GET/POST /api/v2/contests`, `GET/PUT/DELETE /api/v2/contest/{key}`, `/register`, `/participate`, `/scoreboard`, `/clarifications`, `/problem/{code}`, `/problem/{code}/submit` | 6 scoring formats, virtual/spectator/private access gating, Redis scoreboard cache, start-time problem gating |
 | **Contest Anti-Cheat** | `GET /api/v2/contest/{key}/anticheat`, `POST /flags/{flag_id}/dismiss`, `POST/DELETE /bans/{user_id}*`, `GET /api/v2/contest-id/{id}/can-admin` | Tokenized Winnowing plagiarism flags, auto/manual temporary contest bans (`403`), realtime ACL |
 | **Settings, Avatars & Backgrounds** | `GET/PATCH/PUT /api/v2/user/settings`, `GET/PUT /api/v2/me/profile`, `POST/DELETE /api/v2/user/settings/avatar`, `GET /avatars/{id}.webp`, `POST/DELETE /api/v2/me/background`, `PUT /api/v2/me/background/settings`, `GET /backgrounds/{sha256}.webp` | EXIF-stripped WebP pipelines: `min(dim, 512)` 1:1 avatars (`7d` cache) & proportional `<= 1920x1080` PNG/JPEG/WebP custom backgrounds (`1y` immutable cache, configurable opacity `20..95` & blur `0..24`), plus complete personal profile & timezone synchronization |
@@ -42,11 +42,12 @@ All backend REST endpoints are served under `/api/v2/` behind Nginx Port `7729` 
 
 ## 3. Problem Difficulty Ratings & User Rating Brackets
 
-Problems use numeric `difficulty_rating` (`INTEGER`, `0..=4000`, default `800`) defined in `tyyoj-shared/src/difficulty.rs`, replacing legacy `problems.difficulty` (`1..=5` stars):
+Problems use nullable numeric `difficulty_rating` (`INTEGER NULL DEFAULT NULL`, range `1..=4000`, `NULL` = **Unrated / `Chưa xác định`**) defined in `tyyoj-shared/src/difficulty.rs`, replacing legacy `problems.difficulty` (`1..=5` stars):
 
 | Rating Range | Canonical Tier | Color |
 |---|---|---|
-| `< 1200` | Newbie | Gray |
+| `NULL` / `<= 0` | Unrated | Neutral Slate/Zinc |
+| `1–1199` | Newbie | Gray |
 | `1200–1399` | Pupil | Green |
 | `1400–1599` | Specialist | Cyan |
 | `1600–1899` | Expert | Blue |
@@ -55,8 +56,9 @@ Problems use numeric `difficulty_rating` (`INTEGER`, `0..=4000`, default `800`) 
 | `2400+` | Grandmaster | Red |
 
 - **Filtering & Sorting (`GET /api/v2/problems`)**:
+  - `?unrated=true` filters strictly for Unrated (`difficulty_rating IS NULL`) problems.
   - `?min_rating=<int>&max_rating=<int>` filters problems within the numeric rating range.
-  - `?sort=rating_asc` or `?sort=rating_desc` orders problems by `difficulty_rating`.
+  - `?sort=rating_asc` or `?sort=rating_desc` orders problems by `difficulty_rating` with `NULLS LAST` (keeping Unrated problems neatly at the end).
 - **Legacy `1..=5` Conversion**: Legacy `1..=5` star payloads and filter values automatically convert to `800`, `1200`, `1600`, `2000`, and `2400`.
 - **Profile Rating Brackets (`GET /api/v2/user/:username`)**: Returns `rating_brackets` across 8 brackets: `<1000`, `1000-1199`, `1200-1399`, `1400-1599`, `1600-1899`, `1900-2099`, `2100-2399`, and `2400+`.
 
@@ -66,8 +68,8 @@ Problems use numeric `difficulty_rating` (`INTEGER`, `0..=4000`, default `800`) 
 
 `tyyoj-realtime` multiplexes updates over authenticated WebSockets:
 - Handshake tokens (`auth.token`, `Authorization: Bearer`, `tyyoj_token`/`tyyoj_session` cookies) are validated at handshake when supplied (invalid tokens fail connection).
-- Public guests may subscribe only to public rooms (`judge_status_public`, `submissions_feed`, `contests_feed`, `submission:<id>`, `contest:<key>`).
-- Privileged rooms (`admin`, `judge_status_admin`, `user:<id>`, `contest_admin:<contest_id>`) enforce strict server-side ACLs without `is_staff` bypasses; `emit_submission_by_id` suppresses private drafts from public feeds and masks frozen contest verdicts (`?`); public judge telemetry (`judge_status_update`) strips internal hostnames, `/var/` paths, load averages, and slot diagnostics.
+- Public guests may subscribe only to public rooms (`judge_status_public`, `submissions_feed`, `contests_feed`, `submission:<id>`, `submission:<public_id>`, `contest:<key>`).
+- Privileged rooms (`admin`, `judge_status_admin`, `user:<id>`, `contest_admin:<contest_id>`) enforce strict server-side ACLs without `is_staff` bypasses; `emit_submission_by_id` preserves `public_id`, `short_id`, and `problem_code` in `submission_update` events, suppresses private drafts from public feeds, and masks frozen contest verdicts (`?`); public judge telemetry (`judge_status_update`) strips internal hostnames, `/var/` paths, load averages, and slot diagnostics.
 - `contest_admin:<contest_id>` verifies membership via `/api/v2/auth/me` and `GET /api/v2/contest-id/{id}/can-admin` (allowing `owner`/`super_admin`/`is_superuser`, `moss_contest` permission, contest editors/organization admins, or contest role members) and streams live `anticheat_flag`, `anticheat_ban` (also emitted to `user:<user_id>`), and `contest_security_event` events.
 
 ---

@@ -20,8 +20,8 @@ test_cases:
 ```
 
 - `short_circuit` defaults to `false` across standalone and batched testcases: every testcase executes and reports its own verdict/runtime/memory even after an earlier non-AC testcase (while any non-AC case inside a batch still zeroes that batch's earned points). Set `short_circuit: true` explicitly at the problem level or per batch when early stopping is intended.
-- `testcase_visibility` controls what non-staff contestants see in `/submission/{id}`: `summary_only`, `subtask_only`, `case_verdict_only` (default), or `full_detail` (with up to 512-char checker feedback and input/expected/output previews). Contest settings default to `inherit` and can override problem visibility (`contests.testcase_visibility`).
-- Custom checkers written with `testlib.h` are compiled and executed against candidate outputs.
+- `testcase_visibility` controls what non-staff contestants see in `/:problemCode/submission/{hash}`: `summary_only`, `subtask_only`, `case_verdict_only` (default), or `full_detail` (with up to 512-char checker feedback and input/expected/output previews). Contest settings default to `inherit` and can override problem visibility (`contests.testcase_visibility`).
+- Custom checkers (`custom`, `bridged`, `themis`) written with local pre-bundled `testlib.h` (`/usr/local/include/testlib.h`, zero runtime network fetch) are compiled immediately on upload via `POST /api/v2/admin/problems/{code}/checker` (persisting `checker_status`, `checker_compile_log`, and `checker_updated_at`). If a problem explicitly configures a custom checker and compilation/binary loading fails, `tyyoj-judge` strictly reports `IE` instead of falling back to standard whitespace comparison, and supports `quitp()` partial point scaling (`PA`).
 - Custom graders support interactive problems, two-step communication, and reactive evaluators.
 
 ---
