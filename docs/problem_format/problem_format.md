@@ -12,6 +12,7 @@ short_circuit: false
 partial_points: true
 test_cases:
   - points: 50
+    is_pretest: true
     in: init/1.in
     out: init/1.out
   - points: 50
@@ -19,6 +20,7 @@ test_cases:
     out: init/2.out
 ```
 
+- `is_pretest` (optional boolean, default `false` on both individual testcases and `batched` subtask groups): Marks cases executed during live contest **Pretest** rounds when a contest enables `enable_pretests` (or per contest problem `is_pretested`). Exported ZIP archives and `PUT/GET /api/v2/admin/problems/{code}/data` preserve `is_pretest` cleanly during round-trip imports/exports, and Problem Data Editor supports bulk marking the first *N* testcases or toggling entire batches.
 - `short_circuit` defaults to `false` across standalone and batched testcases: every testcase executes and reports its own verdict/runtime/memory even after an earlier non-AC testcase (while any non-AC case inside a batch still zeroes that batch's earned points). Set `short_circuit: true` explicitly at the problem level or per batch when early stopping is intended.
 - `testcase_visibility` controls what non-staff contestants see in `/:problemCode/submission/{hash}`: `summary_only`, `subtask_only`, `case_verdict_only` (default), or `full_detail` (with up to 512-char checker feedback and input/expected/output previews). Contest settings default to `inherit` and can override problem visibility (`contests.testcase_visibility`).
 - Custom checkers (`custom`, `bridged`, `themis`) written with local pre-bundled `testlib.h` (`/usr/local/include/testlib.h`, zero runtime network fetch) are compiled immediately on upload via `POST /api/v2/admin/problems/{code}/checker` (persisting `checker_status`, `checker_compile_log`, and `checker_updated_at`). If a problem explicitly configures a custom checker and compilation/binary loading fails, `tyyoj-judge` strictly reports `IE` instead of falling back to standard whitespace comparison, and supports `quitp()` partial point scaling (`PA`).

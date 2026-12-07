@@ -126,12 +126,18 @@ Cấu hình trên `contests` gồm `anticheat_enabled` (mặc định `true`), `
 | `POST /api/v2/contest/{key}/anticheat/bans/{user_id}/ban` | Ban tổ chức / quyền `moss_contest` | Ban hành lệnh cấm nộp bài kỳ thi tạm thời thủ công (`reason` kiểm tra XSS, `duration_minutes` trong `1..=43200`) và phát sự kiện `anticheat_ban` |
 | `POST /api/v2/contest/{key}/anticheat/bans/{user_id}/unban` (`DELETE .../bans/{user_id}`) | Ban tổ chức / quyền `moss_contest` | Hủy hiệu lực các lệnh cấm tạm thời đang hoạt động (`is_active = FALSE`, ghi `unbanned_at` và `unbanned_by`) |
 
-### 8.2 Kiểm Soát Đề Bài Kỳ Thi & Nộp Bài
+### 8.2 Kiểm Soát Đề Bài Kỳ Thi, Chấm Pretest & System Testing
 
 - **`GET /api/v2/contest/{key}/problem/{code}`** (và `GET /api/v2/problem/{code}?contest={key}`):
   - Từ chối khách chưa đăng nhập (`401`) và thí sinh thường chưa có quyền xem kỳ thi, chưa đăng ký hợp lệ/không bị truất quyền (`contest_registrations`), hoặc truy cập trước `start_time` (tôn trọng giờ bắt đầu cá nhân/thi ảo; `403`).
   - Đính kèm trạng thái `contest_banned_until` theo người dùng và trả về nội dung đề bài nguyên vẹn, không nhúng thủy vân hay lớp chặn chụp màn hình.
 - **`POST /api/v2/contest/{key}/problem/{code}/submit`**: Từ chối lệnh cấm chống gian lận đang hoạt động (`contest_anticheat_bans`) hoặc cấm vĩnh viễn (`contest_banned_users`) với mã `403 Forbidden` (kèm `banned_until` cho lệnh cấm tạm thời), đồng thời chạy quét tương đồng Winnowing sau khi nộp bài đối với thí sinh thường khi `anticheat_enabled` bật.
+- **Chế Độ Pretest & Chấm Toàn Bộ Sau Kỳ Thi**:
+  - Bảng `contests` hỗ trợ `enable_pretests`, `auto_system_test`, `system_test_pretest_passed_only`, `count_pretest_points` cùng bộ đếm tiến độ (`system_test_status`, `system_test_started_at`, `system_test_finished_at`, `system_test_total`, `system_test_completed`).
+  - Phản hồi bài nộp bổ sung `grading_phase` (`"pretest"` | `"full"`), `pretest_passed`, `include_pretest_points`, `is_virtual` và cờ `is_pretest` trên từng testcase.
+  - **`POST /api/v2/contest/{key}/system-test`** (RBAC: `rejudge_submission`, admin hệ thống hoặc ban tổ chức; nhận `{ "pretest_passed_only": bool }`): Chuyển nguyên tử `system_test_status` sang `'running'` (trả `409 Conflict` nếu đang chạy), bỏ qua bài thi ảo (`is_virtual = true`), đưa bài nộp chính thức hợp lệ vào hàng đợi `p3` ở chế độ `"full"` và phát sự kiện `system_test_update` tới phòng `contest:<key>`.
+  - **`GET /api/v2/contest/{key}/system-test/status`**: Trả về tiến độ trực tiếp `{ system_test_status, total, completed, progress_percent, started_at, finished_at }`.
+  - Trình lập lịch nền kiểm tra mỗi `3s` các kỳ thi bật `enable_pretests = TRUE AND auto_system_test = TRUE AND end_time <= NOW()` bằng khóa `FOR UPDATE SKIP LOCKED` và ghi mọi lỗi thực thi vào `system_error_logs` (`subsystem = 'contest'`).
 
 ---
 

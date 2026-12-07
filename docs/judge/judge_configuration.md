@@ -27,3 +27,11 @@ TYYOJ implements strict kernel-level memory monitoring:
 - **Zero-Network Local Header**: `testlib.h` is bundled directly in `tyyoj-shared/assets/testlib.h` and installed at `/usr/local/include/testlib.h` inside both `tyyoj-judge` and `tyyoj-ide-runner` containers (with an embedded compile-time fallback for host test environments).
 - **Strict Custom Checker Failure Semantics**: Problems specifying `custom`, `bridged`, or `themis` checkers (or a non-empty `custom_checker_file`) never fall back to standard diff evaluation if the checker source or compiled binary is missing or fails to compile (`IE` verdict + structured diagnostics).
 - **Partial Scoring (`PA`)**: Exit codes from `testlib.h` map `0` -> `AC`, `1` -> `WA`, `2`/`4` -> `WA` (presentation/dirt), `3` -> `IE` (checker failure), and `7` (`quitp()`) -> `PA` with fractional ratio extraction (both direct `0.0..=1.0` weights and percentage strings such as `0.5000%`).
+
+---
+
+## Pretest Judging Phase & Full System Testing Policy
+
+- **Deterministic Grading Phases (`"pretest"` vs `"full"`)**: Every [`SubmissionJob`](tyyoj-shared/src/bridge.rs) carries `grading_phase` and each testcase carries `is_pretest`. When `grading_phase == "pretest"`, `tyyoj-judge` filters evaluation strictly to `is_pretest == true` testcases and reports `pretest_passed` (`Some(true)` / `Some(false)` / `None`). When `grading_phase == "full"`, all testcases run while still computing `pretest_passed` when pretest cases are present.
+- **Standalone & Virtual Contest Invariants**: Practice/public submissions (`contest_id IS NULL`) and virtual contest participants (`is_virtual == true`) ALWAYS execute `grading_phase = "full"` with `include_pretest_points = true` regardless of live contest pretest flags, and are never overwritten or re-queued by post-contest system testing.
+- **Pretest Score Normalization (`count_pretest_points`)**: When a contest sets `count_pretest_points = false`, full system testing excludes `is_pretest == true` testcases from the problem numerator and weight denominator so solving all main testcases earns 100% of problem points (falling back safely to all testcases if zero non-pretest cases exist).

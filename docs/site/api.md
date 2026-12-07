@@ -126,12 +126,18 @@ Contest settings on `contests` expose `anticheat_enabled` (default `true`), `ant
 | `POST /api/v2/contest/{key}/anticheat/bans/{user_id}/ban` | Contest organizer / staff / `moss_contest` | Issues a manual temporary submission ban (`reason` XSS-checked, `duration_minutes` clamped `1..=43200`) and emits `anticheat_ban` |
 | `POST /api/v2/contest/{key}/anticheat/bans/{user_id}/unban` (`DELETE .../bans/{user_id}`) | Contest organizer / staff / `moss_contest` | Deactivates active temporary anti-cheat bans (`is_active = FALSE`, sets `unbanned_at` and `unbanned_by`) |
 
-### 8.2 Contest Problem Gating & Submissions
+### 8.2 Contest Problem Gating, Pretests & Full System Testing
 
 - **`GET /api/v2/contest/{key}/problem/{code}`** (and `GET /api/v2/problem/{code}?contest={key}`):
   - Rejects unauthenticated guests (`401`) and non-privileged callers without contest visibility, active non-disqualified registration (`contest_registrations`), or `NOW() >= start_time` (respecting personal/virtual start times; `403`).
   - Attaches per-user `contest_banned_until` status without adding client screenshot-blocking overlays or watermarks.
 - **`POST /api/v2/contest/{key}/problem/{code}/submit`**: Rejects active anti-cheat (`contest_anticheat_bans`) or permanent (`contest_banned_users`) contest bans with `403 Forbidden` (including `banned_until` for temporary bans), and runs the tokenized Winnowing similarity scan for non-staff submissions when `anticheat_enabled` is true.
+- **Contest Pretests & System Testing Controls** (`contests` / `submissions` / `submission_testcases`):
+  - Contests support `enable_pretests`, `auto_system_test`, `system_test_pretest_passed_only`, and `count_pretest_points`, plus live progress fields (`system_test_status`, `system_test_started_at`, `system_test_finished_at`, `system_test_total`, `system_test_completed`).
+  - Submission payloads include `grading_phase` (`"pretest"` | `"full"`), `pretest_passed`, `include_pretest_points`, and `is_virtual`; per-testcase items expose `is_pretest`.
+  - **`POST /api/v2/contest/{key}/system-test`** (RBAC: `rejudge_submission`, site admin, or contest organizer; supports `{ "pretest_passed_only": bool }`): Atomically transitions `system_test_status` (`<> 'running' -> 'running'`, returning `409 Conflict` if already active), skips virtual submissions (`is_virtual = true`), optionally finalizes failed pretests without re-queueing, re-queues eligible official submissions in `"full"` mode onto priority tier `p3`, and emits `system_test_update` telemetry to `contest:<key>`.
+  - **`GET /api/v2/contest/{key}/system-test/status`**: Returns live `{ system_test_status, total, completed, progress_percent, started_at, finished_at }` for status banners and UI polling.
+  - Background post-contest scheduler polls ready `enable_pretests = TRUE AND auto_system_test = TRUE AND end_time <= NOW()` contests every `3s`, claiming them atomically with `FOR UPDATE SKIP LOCKED` and logging any unexpected dispatch failure into `system_error_logs` (`subsystem = 'contest'`).
 
 ---
 

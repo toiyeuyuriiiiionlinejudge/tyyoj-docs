@@ -27,3 +27,11 @@ TYYOJ áp dụng cơ chế giám sát tài nguyên bộ nhớ nghiêm ngặt ở
 - **Thư viện Ngoại tuyến Đóng gói Sẵn**: Tệp `testlib.h` được lưu trực tiếp trong `tyyoj-shared/assets/testlib.h` và cài đặt tại `/usr/local/include/testlib.h` bên trong cả hai container `tyyoj-judge` và `tyyoj-ide-runner` (kèm bản dự phòng nhúng lúc biên dịch cho môi trường kiểm thử cục bộ).
 - **Không Hạ Cấp Âm Thầm**: Khi bài tập cấu hình trình chấm `custom`, `bridged` hoặc `themis` (hoặc có `custom_checker_file`) mà tệp nguồn/nhị phân lỗi hoặc bị thiếu, máy chấm trả về `IE` thay vì tự chuyển về so sánh chuẩn.
 - **Chấm Điểm Thành Phần (`PA`)**: Mã thoát của `testlib.h` được ánh xạ chuẩn: `0` -> `AC`, `1` -> `WA`, `2`/`4` -> `WA`, `3` -> `IE` (lỗi trình chấm) và `7` (`quitp()`) -> `PA` kèm trích xuất tỷ lệ điểm (hỗ trợ cả hệ số `0.0..=1.0` lẫn định dạng phần trăm như `0.5000%`).
+
+---
+
+## Chế Độ Chấm Pretest & Chính Sách System Testing
+
+- **Pha Chấm Xác Định (`"pretest"` so với `"full"`)**: Mỗi gói việc `SubmissionJob` mang trường `grading_phase` và từng testcase có cờ `is_pretest`. Khi `grading_phase == "pretest"`, `tyyoj-judge` chỉ chấm các test có `is_pretest == true` và trả về `pretest_passed`. Khi `grading_phase == "full"`, toàn bộ testcase được chấm đồng thời vẫn tính trạng thái `pretest_passed` nếu bài có test mẫu.
+- **Bất Biến Cho Luyện Tập & Thi Ảo (Virtual)**: Bài nộp ngoài kỳ thi (`contest_id IS NULL`) và bài của thí sinh thi ảo (`is_virtual == true`) LUÔN dùng `grading_phase = "full"` kèm `include_pretest_points = true`, không bị ảnh hưởng bởi cấu hình pretest và không bị chấm lại khi chạy System Test kỳ thi.
+- **Chuẩn Hóa Điểm Khi Không Cộng Điểm Pretest (`count_pretest_points`)**: Khi kỳ thi đặt `count_pretest_points = false`, quá trình chấm toàn bộ (`full`) bỏ qua trọng số của các testcase `is_pretest = true` ở cả tử số lẫn mẫu số để thí sinh qua hết các test chính thức vẫn đạt 100% điểm bài tập (tự động dự phòng về toàn bộ testcase nếu bài tập chưa gắn test chính thức để tránh chia cho `0`).
