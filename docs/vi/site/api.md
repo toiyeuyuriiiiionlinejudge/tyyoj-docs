@@ -169,3 +169,9 @@ Mọi phản hồi lỗi trên `/api/*` (`4xx`/`5xx`) và panic đều được 
 | `GET /api/v2/admin/logs/{id}` | `RequireGlobalAdmin` | Xem chi tiết bản ghi gồm `admin_detail` và `diagnostics_json` đã che bí mật |
 | `POST /api/v2/admin/logs/{id}/resolve` | `RequireGlobalAdmin` | Đánh dấu đã xử lý / mở lại bản ghi lỗi (`is_resolved`, `resolved_at`, `resolved_by`) |
 | `DELETE /api/v2/admin/logs/prune` | `RequireGlobalAdmin` | Dọn dẹp bản ghi cũ (`?older_than_days=<n>`, trả về `{ deleted_count }`) |
+| `GET /api/v2/admin/judges` | `owner` / `super_admin` / `is_superuser` | Danh sách máy chấm đầy đủ kèm `auto_start`, `container_name`, `last_crash_*` và trạng thái container trực tiếp |
+| `PUT /api/v2/admin/judges/{id}/auto-start` | `owner` / `super_admin` / `is_superuser` | Bật/tắt watchdog `auto_start` và cập nhật `container_name` hợp lệ (bật lại sẽ xóa `auto_start_disabled_by_crash`) |
+| `POST /api/v2/admin/judges/{id}/start` | `owner` / `super_admin` / `is_superuser` | Khởi động thủ công qua cùng quy trình xác minh & ngắt mạch sự cố (trả về `error_id` + chẩn đoán khi lỗi) |
+| `DELETE /api/v2/admin/judges/{id}` | `owner` / `super_admin` / `is_superuser` | Xóa bản ghi máy chấm ngoại tuyến cũ (trả `409 Conflict` nếu máy chấm đang hoạt động) |
+
+Các điểm cuối công khai `/api/v2/status` và `/api/v2/judges` luôn loại bỏ `container_name`, `auto_start`, `last_crash_reason`, `last_crash_error_id` và thông số hạ tầng đối với người dùng thường và khách.

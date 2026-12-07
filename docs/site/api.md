@@ -169,3 +169,9 @@ All `/api/*` error responses (`4xx`/`5xx`) and unhandled panics are captured cen
 | `GET /api/v2/admin/logs/{id}` | `RequireGlobalAdmin` | Inspect single entry with full scrubbed `admin_detail` and `diagnostics_json` |
 | `POST /api/v2/admin/logs/{id}/resolve` | `RequireGlobalAdmin` | Mark error log resolved/reopened (`is_resolved`, `resolved_at`, `resolved_by`) |
 | `DELETE /api/v2/admin/logs/prune` | `RequireGlobalAdmin` | Prune aged logs (`?older_than_days=<n>`, returns `{ deleted_count }`) |
+| `GET /api/v2/admin/judges` | `owner` / `super_admin` / `is_superuser` | Full judge inventory with `auto_start`, `container_name`, `last_crash_*`, and live Podman runtime status |
+| `PUT /api/v2/admin/judges/{id}/auto-start` | `owner` / `super_admin` / `is_superuser` | Enable/disable watchdog `auto_start` and update validated `container_name` (re-enabling clears `auto_start_disabled_by_crash`) |
+| `POST /api/v2/admin/judges/{id}/start` | `owner` / `super_admin` / `is_superuser` | Trigger manual start through the shared verification & crash circuit-breaker pipeline (`error_id` + diagnostics on crash) |
+| `DELETE /api/v2/admin/judges/{id}` | `owner` / `super_admin` / `is_superuser` | Remove stale offline judge rows (returns `409 Conflict` while live/online) |
+
+Public `/api/v2/status` and `/api/v2/judges` strictly strip internal `container_name`, `auto_start`, `last_crash_reason`, `last_crash_error_id`, and host telemetry from non-admin callers.

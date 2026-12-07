@@ -35,3 +35,12 @@ TYYOJ áp dụng cơ chế giám sát tài nguyên bộ nhớ nghiêm ngặt ở
 - **Pha Chấm Xác Định (`"pretest"` so với `"full"`)**: Mỗi gói việc `SubmissionJob` mang trường `grading_phase` và từng testcase có cờ `is_pretest`. Khi `grading_phase == "pretest"`, `tyyoj-judge` chỉ chấm các test có `is_pretest == true` và trả về `pretest_passed`. Khi `grading_phase == "full"`, toàn bộ testcase được chấm đồng thời vẫn tính trạng thái `pretest_passed` nếu bài có test mẫu.
 - **Bất Biến Cho Luyện Tập & Thi Ảo (Virtual)**: Bài nộp ngoài kỳ thi (`contest_id IS NULL`) và bài của thí sinh thi ảo (`is_virtual == true`) LUÔN dùng `grading_phase = "full"` kèm `include_pretest_points = true`, không bị ảnh hưởng bởi cấu hình pretest và không bị chấm lại khi chạy System Test kỳ thi.
 - **Chuẩn Hóa Điểm Khi Không Cộng Điểm Pretest (`count_pretest_points`)**: Khi kỳ thi đặt `count_pretest_points = false`, quá trình chấm toàn bộ (`full`) bỏ qua trọng số của các testcase `is_pretest = true` ở cả tử số lẫn mẫu số để thí sinh qua hết các test chính thức vẫn đạt 100% điểm bài tập (tự động dự phòng về toàn bộ testcase nếu bài tập chưa gắn test chính thức để tránh chia cho `0`).
+
+---
+
+## Cơ Chế Tự Khởi Động Máy Chấm & Ngắt Mạch Sự Cố (Circuit Breaker)
+
+- **Watchdog qua Podman Unix Socket**: Sau thời gian chờ khởi động `20s`, định kỳ mỗi `JUDGE_WATCHDOG_INTERVAL_SECS` (mặc định `15s`) và tôn trọng thời gian chờ ngắt kết nối `15s`, `tyyoj-backend` kiểm tra các máy chấm bật `auto_start = TRUE` trong bảng `judge_judge` qua Podman Unix socket (`/run/podman/podman.sock`, dự phòng CLI).
+- **Ánh Xạ Tên Container**: Mỗi máy chấm dùng trường `container_name` (kiểm tra chặt chẽ theo mẫu `^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`), tự động dự phòng về `name` nếu để trống.
+- **Cửa Sổ Xác Minh & Ổn Định (`25s` + `3s`)**: Container đang dừng/thoát được khởi động (`POST /containers/<name>/start`) và giám sát tối đa `JUDGE_START_VERIFY_SECS` (mặc định `25s`) tới khi worker kết nối thành công TCP bridge `:9999` và ổn định thêm `3s` (xóa cờ `auto_start_disabled_by_crash`).
+- **Tự Động Ngắt Mạch Khi Crash**: Khi container không tồn tại (`404`), không kết nối được runtime, tiến trình thoát lỗi/OOM (`137`) hoặc quá hạn kết nối bridge, hệ thống thu thập trạng thái cùng 80 dòng log đã che bí mật, ghi bản ghi `critical` vào `system_error_logs` (`subsystem = 'judge'`, mã `ERR-YYYYMMDD-XXXXXX`), nguyên tử hóa đặt `auto_start = FALSE` + `auto_start_disabled_by_crash = TRUE`, và phát cập nhật thời gian thực tới phiên quản trị viên.
