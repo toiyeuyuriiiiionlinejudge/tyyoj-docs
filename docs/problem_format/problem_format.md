@@ -59,3 +59,17 @@ Subsegment $[1, 3]$ has equal odd and even sums.
   - Authors can insert a block via the **`+ Hidden Line`** editor toolbar button (wrapping selected text or inserting a starter block) and verify hidden blocks visually inside the editor **Preview** tab as a translucent dashed pill labeled *Hidden on page (still copyable)*.
 - **Inline CP Monospace Macro**: `\t{YES}` renders identically as a monospace chip inside or outside `$...$`.
 
+---
+
+## Olympiad / LaTeX-Style A4 Vector PDF Export
+
+TYYOJ includes an offline, LaTeX-inspired **A4 Vector PDF Export** engine built with self-hosted `Noto Serif`, `JetBrains Mono`, and `KaTeX` (zero external CDNs, zero inline `<script>` tags):
+
+- **Individual Problem Export (`Export PDF` on `/problem/{code}` and `/contest/{key}/problem/{code}`)**:
+  - Renders a clean problem sheet with no contest running header, centered title, time/memory limits, resolved `Input`/`Output` filenames (or `stdin`/`stdout`), author Markdown sections rendered dynamically in exact written order (never forcing unused boilerplate headings), two-column Olympiad sample tables, and `Page x / y` footer pagination.
+  - Problems whose Markdown statement is empty and specify an uploaded `pdf_url` fall back directly to opening the static PDF.
+- **Full Contest Exam Packet (`Export Contest PDF` on `/contest/{key}`)**:
+  - Fetches the ordered statement packet from `GET /api/v2/contest/{key}/export-statements`, renders Page 1 with the contest banner (`organization_name` / `site_name`, contest title, duration, rules/instructions), a problem overview table (`Code`, `Input`, `Output`, `Points`, `Time`), and Problem 1 immediately below the cover block, followed by page breaks before subsequent problems.
+- **Clean Exam Output**: Hidden copy-traps (`:::hidden` / `\hidden{...}`), interactive controls, spoilers, and editorials are strictly stripped from print output.
+- **Print / Save as PDF Tip**: In your browser's Print dialog, select **Save as PDF**, set paper size to **A4**, and **uncheck "Headers and footers"** so browser URLs/timestamps never overlap the custom Olympiad A4 page headers and footers.
+

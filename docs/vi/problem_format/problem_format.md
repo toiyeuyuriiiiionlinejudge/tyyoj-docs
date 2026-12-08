@@ -59,3 +59,17 @@ YES
   - Người ra đề có thể bấm nút **`+ Dòng ẩn`** trên thanh công cụ soạn thảo (bọc đoạn đang bôi đen hoặc chèn khối mẫu) và kiểm tra trực quan trong thẻ **Xem trước** với nhãn nét đứt *Ẩn khi hiển thị (vẫn copy được)*.
 - **Macro in đậm đơn điệu nội tuyến**: `\t{YES}`, `\t{NO}` hiển thị thành nhãn mã monospace sắc nét cả trong lẫn ngoài công thức `$...$`.
 
+---
+
+## Xuất Đề Thi PDF Chuẩn A4 Kiểu Olympiad / LaTeX
+
+TYYOJ tích hợp bộ xuất **PDF vector khổ A4 kiểu Olympiad / LaTeX** chạy hoàn toàn nội bộ bằng phông chữ đóng gói sẵn `Noto Serif`, `JetBrains Mono` và `KaTeX` (không CDN ngoài, không `<script>` nội tuyến):
+
+- **Xuất Bài Tập Đơn Lẻ (`Xuất PDF` tại `/problem/{code}` và `/contest/{key}/problem/{code}`)**:
+  - Trình bày trang đề gọn sạch không có tiêu đề đầu trang kỳ thi, gồm tên bài căn giữa, giới hạn thời gian/bộ nhớ, tệp vào/ra (`*.INP` / `*.OUT` hoặc `stdin` / `stdout`), toàn bộ các mục đề bài giữ nguyên cấu trúc động theo đúng thứ tự người ra đề viết, bảng ví dụ 2 cột và đánh số `Trang x / y` ở chân trang.
+  - Nếu bài tập để trống nội dung Markdown nhưng có gắn tệp PDF tĩnh (`pdf_url`), nút sẽ mở thẳng tệp PDF đó.
+- **Xuất Toàn Bộ Đề Kỳ Thi (`Xuất đề thi PDF` tại `/contest/{key}`)**:
+  - Nạp gói đề bài có thứ tự từ `GET /api/v2/contest/{key}/export-statements`, trình bày Trang 1 gồm khung tiêu đề kỳ thi (`organization_name` / `site_name`, tên kỳ thi, thời gian làm bài, quy chế), bảng tổng quan các bài (`Bài`, `Mã`, `Vào`, `Ra`, `Điểm`, `Thời gian`) và Bài 1 nối tiếp ngay trên Trang 1, các bài tiếp theo tự động sang trang A4 mới.
+- **Lọc Sạch Nội Dung Thi**: Tự động loại bỏ văn bản bẫy sao chép (`:::hidden` / `\hidden{...}`), nút tương tác, khối gợi ý ẩn và tuyệt đối không bao giờ kèm lời giải (`editorial`).
+- **Mẹo Khi In / Lưu PDF**: Trong hộp thoại In của trình duyệt, chọn đích **Lưu dưới dạng PDF (Save as PDF)**, khổ giấy **A4**, và **bỏ chọn "Đầu trang và chân trang" (Headers and footers)** để đường dẫn và ngày giờ mặc định của trình duyệt không đè lên lề chuẩn A4.
+
