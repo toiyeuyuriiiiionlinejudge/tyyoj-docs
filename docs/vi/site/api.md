@@ -58,7 +58,11 @@ Các bài tập sử dụng `problems.difficulty_rating` (`INTEGER NULL DEFAULT 
 - **Lọc & Sắp xếp (`GET /api/v2/problems`)**:
   - `?unrated=true` lọc riêng các bài tập chưa xác định độ khó (`difficulty_rating IS NULL`).
   - `?min_rating=<int>&max_rating=<int>` lọc bài tập trong khoảng rating dạng số.
-  - `?sort=rating_asc` hoặc `?sort=rating_desc` sắp xếp theo `difficulty_rating` với `NULLS LAST` (đưa bài *Chưa xác định* xuống cuối danh sách).
+  - `?progress_status=all|untried|partial|solved` lọc theo trạng thái hoàn thành đã chấm đầy đủ của người dùng đã đăng nhập (`untried`: chưa làm, `partial`: đã nộp nhưng chưa giải xong, `solved`: đã giải).
+  - `?sort=rating_asc` / `rating_desc` sắp xếp theo `difficulty_rating` với `NULLS LAST` (đưa bài *Chưa xác định* xuống cuối danh sách); `?sort=progress&order=asc|desc` (hoặc `progress_asc` / `progress_desc`) sắp xếp theo trạng thái giải, tỉ lệ điểm đạt được, điểm cao nhất, trạng thái đã nộp và mã bài.
+- **Tiến Độ Bài Tập & Bài Nộp Tốt Nhất (`GET /api/v2/problems` & `GET /api/v2/contest/{key}`)**:
+  - Cả hai điểm cuối trả về `user_best_score` (`number | null` — `null` với khách chưa đăng nhập, `0.0` nếu đã đăng nhập nhưng chưa nộp), `user_is_solved` (`boolean`), `user_has_attempted` (`boolean`) và `user_best_submission_id` (`string | null` — mã băm 64 ký tự `public_id` của bài nộp `grading_phase='full'` đạt điểm cao nhất, ưu tiên `AC` rồi mới nhất khi đồng điểm).
+  - Yêu cầu từ khách trên `/api/v2/problems` sử dụng khóa cache Redis cô lập theo chữ ký lọc/sắp xếp (`tyyoj:cache:probs:v1:`), còn yêu cầu đã xác thực bỏ qua cache dùng chung để không bao giờ rò rỉ tiến độ giữa các tài khoản.
 - **Tương thích ngược `1..=5`**. Giá trị đầu vào hoặc bộ lọc theo thang `1..=5` cũ tự động chuyển đổi sang `800`, `1200`, `1600`, `2000` và `2400`.
 - **Khoảng Rating Hồ Sơ (`GET /api/v2/user/:username`)**: Trả về `rating_brackets` qua 8 khoảng: `<1000`, `1000-1199`, `1200-1399`, `1400-1599`, `1600-1899`, `1900-2099`, `2100-2399` và `2400+`.
 

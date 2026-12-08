@@ -58,7 +58,11 @@ Problems use nullable numeric `difficulty_rating` (`INTEGER NULL DEFAULT NULL`, 
 - **Filtering & Sorting (`GET /api/v2/problems`)**:
   - `?unrated=true` filters strictly for Unrated (`difficulty_rating IS NULL`) problems.
   - `?min_rating=<int>&max_rating=<int>` filters problems within the numeric rating range.
-  - `?sort=rating_asc` or `?sort=rating_desc` orders problems by `difficulty_rating` with `NULLS LAST` (keeping Unrated problems neatly at the end).
+  - `?progress_status=all|untried|partial|solved` filters problems by the authenticated user's finalized solving state (`untried`, `partial` for attempted & unsolved, or `solved`), while guests only populate `untried` (`0` for `partial`/`solved`).
+  - `?sort=rating_asc` / `rating_desc` orders problems by `difficulty_rating` with `NULLS LAST` (keeping Unrated problems neatly at the end); `?sort=progress&order=asc|desc` (or `progress_asc` / `progress_desc`) orders problems deterministically by solved state, completion ratio, best score, attempt flag, and code.
+- **Per-User Progress Enrichment (`GET /api/v2/problems` & `GET /api/v2/contest/{key}`)**:
+  - Both endpoints return `user_best_score` (`number | null` — `null` for unauthenticated guests, `0.0` when untried by an authenticated caller), `user_is_solved` (`boolean`), `user_has_attempted` (`boolean`), and `user_best_submission_id` (`string | null`, 64-char hex `public_id` of the finalized `full`-phase submission achieving the highest score, tie-breaking `AC` first then newest timestamp).
+  - Unauthenticated requests on `/api/v2/problems` read/write isolated Redis directory caches keyed per filter/sort signature (`tyyoj:cache:probs:v1:`), while authenticated requests bypass the shared cache cleanly so per-user progress never leaks across callers.
 - **Legacy `1..=5` Conversion**: Legacy `1..=5` star payloads and filter values automatically convert to `800`, `1200`, `1600`, `2000`, and `2400`.
 - **Profile Rating Brackets (`GET /api/v2/user/:username`)**: Returns `rating_brackets` across 8 brackets: `<1000`, `1000-1199`, `1200-1399`, `1400-1599`, `1600-1899`, `1900-2099`, `2100-2399`, and `2400+`.
 
