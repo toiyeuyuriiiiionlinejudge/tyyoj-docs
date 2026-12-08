@@ -178,3 +178,31 @@ Mọi phản hồi lỗi trên `/api/*` (`4xx`/`5xx`) và panic đều được 
 | `DELETE /api/v2/admin/judges/{id}` | `owner` / `super_admin` / `is_superuser` | Xóa bản ghi máy chấm ngoại tuyến cũ (trả `409 Conflict` nếu máy chấm đang hoạt động) |
 
 Các điểm cuối công khai `/api/v2/status` và `/api/v2/judges` luôn loại bỏ `container_name`, `auto_start`, `last_crash_reason`, `last_crash_error_id` và thông số hạ tầng đối với người dùng thường và khách.
+
+---
+
+## 11. Phân Quyền Chỉnh Sửa Bài Tập & Nhật Ký Kiểm Toán Quản Trị (Audit Log + Safe Revert)
+
+### 11.1 Cờ `can_edit` & Kiểm Soát Quyền Sửa Bài Tập
+
+- **`GET /api/v2/problem/{code}`** và **`GET /api/v2/contest/{key}/problem/{code}`**: Trả về cờ boolean `can_edit` do máy chủ tính qua `can_user_edit_problem` (`owner`, `super_admin`, `edit_all_problem`, tác giả chính, đồng tác giả trong `problem_authors`, curator được gán trong `problem_curators`, và quản trị viên tổ chức khi đủ quyền; luôn là `false` đối với khách và người dùng thường).
+- **`ProblemDetailView`**: Hiển thị nút **Chỉnh sửa (`Edit`)** (`data-testid="problem-edit-btn"`) ngay cạnh nút **Dữ liệu / Testcases**, điều hướng tới `/admin/problems/{code}` chỉ khi `can_edit === true`.
+- **`GET/PUT /api/v2/admin/problems/{code}`**: Cưỡng chế `can_user_edit_problem` khi tải lẫn lưu bài tập, trả về `403 Forbidden` cho người dùng thường hoặc `curator` chưa được cấp quyền.
+
+### 11.2 Nhật Ký Kiểm Toán Bất Biến, Xem Trước Khác Biệt & Hoàn Tác An Toàn
+
+Mọi thao tác thay đổi dữ liệu quản trị/đặc quyền (bài tập, bản dịch bài tập, trình chấm/cấu hình, metadata gói test, kỳ thi, cấp bậc/quyền/lệnh cấm tài khoản, máy chấm, cấu hình hệ thống, đường hầm Cloudflared, bài viết blog, tổ chức, tệp Media) đều được ghi nối thêm vào bảng **`admin_audit_logs`** (`016_admin_audit_logs.sql`, đã hợp nhất vào `001_consolidated_schema.sql`) với mã tham chiếu **`AUD-YYYYMMDD-XXXXXX`**, thông tin người thao tác, IP, `action` (`'create' | 'update' | 'delete' | 'revert'`), `before_snapshot`, `after_snapshot`, `changed_fields`, `revertible` và `reverted_from_audit_id`.
+
+- **Tự Động Che Bí Mật**: Mật khẩu, `password_hash`, `totp_secret`, `tunnel_token`, `credentials_json`, `auth_key` máy chấm và các token nội bộ được loại bỏ hoặc thay thế thành `[REDACTED]` trước khi lưu. Các thao tác tải tệp ZIP nhị phân, cập nhật token Cloudflared, xoay khóa máy chấm và Media được đánh dấu `revertible = false`.
+- **Chỉ Ghi Nối Thêm (Append-Only)**: Không tồn tại điểm cuối `DELETE` cho `admin_audit_logs`. Mỗi lần hoàn tác tạo thêm một bản ghi mới có `action = 'revert'` liên kết qua `reverted_from_audit_id`.
+- **Cơ Chế Bảo Vệ An Toàn Khi Hoàn Tác**:
+  - Hoàn tác `problem_checker` khôi phục `checker`, `checker_args`, `custom_checker_file`, ghi lại `checker_source` ra đĩa, tổng hợp lại `init.yml` và tự động biên dịch lại với `testlib.h` qua `compile_and_store_problem_checker`.
+  - Hoàn tác `user` khóa dòng `FOR UPDATE` trong transaction, chặn hành vi **tự khóa/tự hạ quyền bản thân** và chặn hạ cấp/vô hiệu hóa **chủ sở hữu (`owner`) hoạt động cuối cùng** (`409 Conflict`).
+  - Hoàn tác `site_settings` cập nhật bảng `misc_config` (`base_url`, `media_base_url`, `allow_registration`) đồng thời đồng bộ lại `SITE_CONFIG` trong bộ nhớ.
+
+| Điểm cuối | Phân quyền | Mục đích |
+|---|---|---|
+| `GET /api/v2/admin/audit-logs` | `RequireGlobalAdmin` (`owner` / `super_admin` / `is_superuser`) | Tìm kiếm & lọc phân trang (`?q=&actor=&entity_type=&action=&revertible=&from=&to=&page=&per_page=`) kèm chỉ số KPI 24h |
+| `GET /api/v2/admin/audit-logs/{id}` | `RequireGlobalAdmin` | Xem chi tiết bản ghi (theo `id` hoặc `AUD-...`) gồm ảnh chụp đã che bí mật, danh sách `diffs` và `child_reverts` |
+| `GET /api/v2/admin/audit-logs/{id}/revert-preview` | `RequireGlobalAdmin` | So sánh trạng thái hiện tại (`current_snapshot`) với mục tiêu hoàn tác (`target_snapshot`), trả về `diffs`, `warnings`, `can_revert`, `blocked_reason` |
+| `POST /api/v2/admin/audit-logs/{id}/revert` | `RequireGlobalAdmin` | Khôi phục nguyên tử `before_snapshot` trong transaction (tùy chọn `{ "note" }`), biên dịch lại checker nếu cần và ghi bản ghi `action = 'revert'` mới |

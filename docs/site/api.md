@@ -178,3 +178,31 @@ All `/api/*` error responses (`4xx`/`5xx`) and unhandled panics are captured cen
 | `DELETE /api/v2/admin/judges/{id}` | `owner` / `super_admin` / `is_superuser` | Remove stale offline judge rows (returns `409 Conflict` while live/online) |
 
 Public `/api/v2/status` and `/api/v2/judges` strictly strip internal `container_name`, `auto_start`, `last_crash_reason`, `last_crash_error_id`, and host telemetry from non-admin callers.
+
+---
+
+## 11. Problem Edit Permissions & Owner-Only Admin Audit Log with Safe Revert
+
+### 11.1 Problem `can_edit` & Edit API Authorization
+
+- **`GET /api/v2/problem/{code}`** and **`GET /api/v2/contest/{key}/problem/{code}`**: Include server-computed boolean `can_edit` evaluated against `can_user_edit_problem` (`owner`, `super_admin`, `edit_all_problem`, problem primary author, co-authors in `problem_authors`, designated curators in `problem_curators`, and owning organization admins when permitted; always `false` for unauthenticated guests and standard users).
+- **`ProblemDetailView`**: Renders the **Edit** shortcut button (`data-testid="problem-edit-btn"`) beside **Testcases / Data**, navigating to `/admin/problems/{code}`, strictly when `can_edit === true`.
+- **`GET/PUT /api/v2/admin/problems/{code}`**: Enforces `can_user_edit_problem` on both metadata reads and saves, rejecting unauthorized staff tiers (including unprivileged `curator` accounts) and regular users with `403 Forbidden`.
+
+### 11.2 Immutable Admin Audit Log, Diff Preview & Transactional Revert
+
+Every administrative and privileged mutation (problems, translations, checkers/settings, problem testdata metadata, contests, user tiers/permissions/bans, judges, site config/settings, Cloudflared config, blogs, organizations, media) is recorded append-only into `admin_audit_logs` (`016_admin_audit_logs.sql`, consolidated into `001_consolidated_schema.sql`) with reference code **`AUD-YYYYMMDD-XXXXXX`**, `actor_user_id`, `actor_username`, `actor_role`, `client_ip`, `action` (`'create' | 'update' | 'delete' | 'revert'`), `before_snapshot`, `after_snapshot`, `changed_fields`, `revertible`, and `reverted_from_audit_id`.
+
+- **Automatic Secret Scrubbing**: Passwords, `password_hash`, `totp_secret`, `tunnel_token`, `credentials_json`, judge `auth_key`, and internal tokens are automatically stripped or masked (`[REDACTED]`) before storage. Binary problem ZIP uploads, Cloudflared token updates, judge key rotations, and media binary actions are recorded with `revertible = false`.
+- **Append-Only Guarantee**: No `DELETE` or purge endpoint exists for `admin_audit_logs`. Executing a revert appends a new `action = 'revert'` entry linked via `reverted_from_audit_id`.
+- **Safety Guards on Revert**:
+  - Reverting `problem_checker` restores `checker`, `checker_args`, `custom_checker_file`, writes `checker_source` back to disk, re-synthesizes `init.yml`, and automatically compiles against `testlib.h` via `compile_and_store_problem_checker`.
+  - Reverting `user` records atomically enforces `FOR UPDATE` row locks rejecting **self-lockout/self-demotion** and preventing demoting/deactivating/banning the **last active owner** (`409 Conflict`).
+  - Reverting `site_settings` updates PostgreSQL `misc_config` (`base_url`, `media_base_url`, `allow_registration`) and synchronizes in-memory `SITE_CONFIG` atomically.
+
+| Endpoint | Authorization | Purpose |
+|---|---|---|
+| `GET /api/v2/admin/audit-logs` | `RequireGlobalAdmin` (`owner` / `super_admin` / `is_superuser`) | Paginated audit search & filter (`?q=&actor=&entity_type=&action=&revertible=&from=&to=&page=&per_page=`) with 24h & revert KPIs |
+| `GET /api/v2/admin/audit-logs/{id}` | `RequireGlobalAdmin` | Fetch single entry (numeric `id` or `AUD-...`) with full redacted snapshots, field `diffs`, and `child_reverts` |
+| `GET /api/v2/admin/audit-logs/{id}/revert-preview` | `RequireGlobalAdmin` | Compare live state (`current_snapshot`) vs `target_snapshot`, returning `diffs`, `warnings`, `can_revert`, and `blocked_reason` |
+| `POST /api/v2/admin/audit-logs/{id}/revert` | `RequireGlobalAdmin` | Execute transactional restore of `before_snapshot` (optional `{ "note" }`), recompile custom checker if needed, and log a new `action = 'revert'` row |

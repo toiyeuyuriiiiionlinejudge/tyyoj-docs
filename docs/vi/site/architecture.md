@@ -54,7 +54,7 @@ Toàn bộ các bản di trú tăng tiến trước đây (`001`–`018`) đã �
 | **Máy chấm & Bài nộp** | `judge_judge` (`auth_key_hash` + `auth_key_prefix`, tải, ping, slot chấm, ngôn ngữ), `languages`, `submissions`, `submission_testcases` |
 | **Kỳ thi** | `contests` (chỉ mục duy nhất cục bộ cho `key` đang hoạt động, đóng băng, 6 thể thức chấm, tính rating, chế độ hiển thị), bảng dịch song ngữ, `contest_problems`, `contest_registrations`, vai trò ban tổ chức, người dùng riêng tư, người xem bảng điểm, loại trừ tính rating, cấm thi, thông báo, giải đáp |
 | **Tổ chức** | `organizations`, bảng dịch song ngữ, `organization_members`, `organization_admins`, `organization_join_requests`, `organization_quota_grants`, `organization_problem_tags` |
-| **Biên tập, Media & Vận hành** | `blogs`, bảng dịch song ngữ, `blog_post_authors`, `blog_tags`, `blog_post_tags`, `comments` đa hình (`target_type`/`target_id`), `tickets`/`ticket_messages`, `short_urls`, `audit_logs`, `media_files` (SHA-256), `upload_sessions`, cấu hình `cloudflared_config` (`id = 1`), các chỉ mục tổ hợp quy mô lớn |
+| **Biên tập, Media & Vận hành** | `blogs`, bảng dịch song ngữ, `blog_post_authors`, `blog_tags`, `blog_post_tags`, `comments` đa hình (`target_type`/`target_id`), `tickets`/`ticket_messages`, `short_urls`, `audit_logs`, `admin_audit_logs` (bản chụp `AUD-*`, so sánh khác biệt & hoàn tác), `system_error_logs`, `media_files` (SHA-256), `upload_sessions`, cấu hình `cloudflared_config` (`id = 1`), các chỉ mục tổ hợp quy mô lớn |
 
 ### 3.1 Dọn Dẹp Lược Đồ & Thành Phần Đã Loại Bỏ
 

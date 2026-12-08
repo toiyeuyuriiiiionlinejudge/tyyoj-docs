@@ -54,7 +54,7 @@ All prior incremental SQL migrations (`001`–`018`) are consolidated into `tyyo
 | **Judging & Submissions** | `judge_judge` (hashed `auth_key_hash` + `auth_key_prefix`, load, ping, slots, languages), `languages`, `submissions`, `submission_testcases` |
 | **Contests** | `contests` (partial active-key unique index, freeze, 6 scoring formats, rating, visibility), bilingual translations, `contest_problems`, `contest_registrations`, staff roles, private users, scoreboard viewers, rating exclusions, bans, announcements, clarifications |
 | **Organizations** | `organizations`, bilingual translations, `organization_members`, `organization_admins`, `organization_join_requests`, `organization_quota_grants`, `organization_problem_tags` |
-| **Editorial, Media & Ops** | `blogs`, bilingual translations, `blog_post_authors`, `blog_tags`, `blog_post_tags`, polymorphic `comments` (`target_type`/`target_id`), `tickets`/`ticket_messages`, `short_urls`, `audit_logs`, `media_files` (SHA-256), `upload_sessions`, singleton `cloudflared_config` (`id = 1`), composite scale indexes |
+| **Editorial, Media & Ops** | `blogs`, bilingual translations, `blog_post_authors`, `blog_tags`, `blog_post_tags`, polymorphic `comments` (`target_type`/`target_id`), `tickets`/`ticket_messages`, `short_urls`, `audit_logs`, `admin_audit_logs` (`AUD-*` snapshots, diffs & reverts), `system_error_logs`, `media_files` (SHA-256), `upload_sessions`, singleton `cloudflared_config` (`id = 1`), composite scale indexes |
 
 ### 3.1 Schema Cleanup & Removed Legacy Artifacts
 
