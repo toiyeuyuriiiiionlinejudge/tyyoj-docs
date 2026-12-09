@@ -210,3 +210,41 @@ Every administrative and privileged mutation (problems, translations, checkers/s
 | `GET /api/v2/admin/audit-logs/{id}` | `RequireGlobalAdmin` | Fetch single entry (numeric `id` or `AUD-...`) with full redacted snapshots, field `diffs`, and `child_reverts` |
 | `GET /api/v2/admin/audit-logs/{id}/revert-preview` | `RequireGlobalAdmin` | Compare live state (`current_snapshot`) vs `target_snapshot`, returning `diffs`, `warnings`, `can_revert`, and `blocked_reason` |
 | `POST /api/v2/admin/audit-logs/{id}/revert` | `RequireGlobalAdmin` | Execute transactional restore of `before_snapshot` (optional `{ "note" }`), recompile custom checker if needed, and log a new `action = 'revert'` row |
+
+---
+
+## 12. PvP Arena (1v1 Mode) & Daily Check-In Streak (UTC+7)
+
+TYYOJ provides a real-time **1v1 Ranked PvP Arena** backed by a dedicated `pvp_points` economy earned through matches and UTC+7 (`Asia/Ho_Chi_Minh`) **Daily Check-In Streaks**.
+
+### 12.1 Daily Check-In Rules (`Asia/Ho_Chi_Minh`)
+
+- Each calendar day in `UTC+7` (`00:00`–`23:59 +07:00`), authenticated accounts can claim one daily reward along a repeating **7-day consecutive cycle** (default `[10, 15, 20, 25, 30, 40, 60]`).
+- Missing a calendar day resets `checkin_streak` back to `1` on the next claim while preserving `checkin_best_streak`. Every reward and match settlement is recorded immutably in `pvp_point_ledger`.
+- **Endpoints**:
+  - `GET /api/v2/checkin/status`: Returns `{ checked_in_today, current_streak, best_streak, effective_display_streak, next_cycle_day, today_reward, rewards_7d, pvp_points, next_reset_at_utc }`.
+  - `POST /api/v2/checkin/claim`: Transactionally awards today's points (`200 OK`) or returns `409 Conflict` if already claimed today.
+
+### 12.2 1v1 Matchmaking, Problem Selection & Live Presence
+
+- **Balance Guard**: Entering the queue (`POST /api/v2/pvp/queue/join`) requires `pvp_points >= stake_points` (default `20`).
+- **Expanding Matchmaking Windows**: Matchmaking pairs closest ratings within widening time windows (`±200` for `<15s`, `±400` for `<30s`, `±800` for `<45s`, any rating after `45s`) using row-level `FOR UPDATE SKIP LOCKED`.
+- **Fresh Problem Selection**: Computes average rating `(r1 + r2) / 2` from `profiles.rating` (falling back to solved rated problems' average, or pure random selection when unrated with zero solves), expands rating bands `[±200, ±400, ±800, any]`, and excludes any problem previously `AC`'d by either player.
+- **Submission Privacy & First-AC Instant Win**: Submissions inside an active PvP match (`POST /api/v2/pvp/match/{id}/submit`) remain hidden from opponents and public lists while active. The first `AC` (`grading_phase = 'full'`) ends the match immediately (`+stake_points` winner / `-stake_points` loser clamped at `0`).
+- **5-Minute Disconnect Grace & Global Floating Rejoin**: Leaving `/pvp/match/{id}` or losing socket presence sends `POST /api/v2/pvp/match/{id}/presence` (`{ "state": "left" }`, starting a `300s` `forfeit_deadline`). Returning sends `{ "state": "connected" }`, clearing the timer. If a player stays offline past `forfeit_deadline`, the watchdog settles `forfeit_disconnect`; if both expire simultaneously, `draw_both_disconnect` deducts `draw_penalty_points` from both.
+- **1-Hour Timeout Tiebreaker Cascade**: Matches expiring at `duration_secs` (default `3600s`) resolve by: (1) highest `best_score`, (2) lowest `(best_score_at - started_at) + wrong_subs_before_best * wrong_sub_penalty_secs` (`300s` per wrong submission before achieving `best_score`), (3) fewest `submission_count`. Equal totals settle as `draw_timeout` (`-draw_penalty_points` each, validated strictly `0 <= draw_penalty_points < stake_points`).
+
+| Endpoint | Authorization | Purpose |
+|---|---|---|
+| `GET /api/v2/pvp/overview` | `AuthUser` | Returns user PvP stats, active queue entry, `queue_size`, `active_match`, and platform settings |
+| `POST /api/v2/pvp/queue/join` | `AuthUser` | Joins `1v1` queue (`400` if disabled or `pvp_points < stake_points`, `409` if already in active match) |
+| `POST /api/v2/pvp/queue/leave` | `AuthUser` | Removes caller from matchmaking queue |
+| `GET /api/v2/pvp/active` | `AuthUser` | Lightweight active-match summary for global floating Rejoin/Surrender card |
+| `GET /api/v2/pvp/match/{id}` | Match participant | Isolated problem statement, participant metrics (no opponent code), and caller's own submissions (`403` otherwise) |
+| `POST /api/v2/pvp/match/{id}/presence` | Match participant | Updates `connected` or `left` presence (`application/json` & `text/plain` compatible) |
+| `POST /api/v2/pvp/match/{id}/submit` | Match participant | Submits solution exclusively to active PvP match |
+| `POST /api/v2/pvp/match/{id}/surrender` | Match participant | Forfeits active match immediately (`finish_reason = 'surrender'`) |
+| `GET /api/v2/pvp/history` | `AuthUser` | Paginated personal PvP match history (`outcome`, scores, finish reason, `points_delta`) |
+| `GET /api/v2/pvp/leaderboard` | Public | Ranked PvP leaderboard sorted by `pvp_points DESC, pvp_wins DESC, id ASC` |
+| `GET/PUT /api/v2/admin/pvp/settings` | `RequireGlobalAdmin` | Inspect or update PvP & 7-day check-in config (`draw_penalty_points < stake_points`), audited under `site_settings` |
+

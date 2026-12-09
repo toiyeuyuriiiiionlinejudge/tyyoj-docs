@@ -210,3 +210,41 @@ Mọi thao tác thay đổi dữ liệu quản trị/đặc quyền (bài tập,
 | `GET /api/v2/admin/audit-logs/{id}` | `RequireGlobalAdmin` | Xem chi tiết bản ghi (theo `id` hoặc `AUD-...`) gồm ảnh chụp đã che bí mật, danh sách `diffs` và `child_reverts` |
 | `GET /api/v2/admin/audit-logs/{id}/revert-preview` | `RequireGlobalAdmin` | So sánh trạng thái hiện tại (`current_snapshot`) với mục tiêu hoàn tác (`target_snapshot`), trả về `diffs`, `warnings`, `can_revert`, `blocked_reason` |
 | `POST /api/v2/admin/audit-logs/{id}/revert` | `RequireGlobalAdmin` | Khôi phục nguyên tử `before_snapshot` trong transaction (tùy chọn `{ "note" }`), biên dịch lại checker nếu cần và ghi bản ghi `action = 'revert'` mới |
+
+---
+
+## 12. Đấu Trường PvP (Chế Độ 1v1) & Điểm Danh Mỗi Ngày (UTC+7)
+
+TYYOJ cung cấp **Đấu trường PvP xếp hạng 1v1** theo thời gian thực cùng hệ thống điểm **`pvp_points`** tích lũy qua từng trận đấu và tính năng **Điểm danh mỗi ngày theo chuỗi (UTC+7 `Asia/Ho_Chi_Minh`)**.
+
+### 12.1 Quy Tắc Điểm Danh Hàng Ngày (`Asia/Ho_Chi_Minh`)
+
+- Mỗi ngày dương lịch theo múi giờ `UTC+7` (`00:00`–`23:59 +07:00`), tài khoản đăng nhập được nhận thưởng 1 lần theo chu kỳ **7 ngày liên tiếp** (mặc định `[10, 15, 20, 25, 30, 40, 60]`).
+- Nếu bỏ lỡ 1 ngày, `checkin_streak` đặt lại về `1` ở lần điểm danh tiếp theo (vẫn giữ nguyên kỷ lục `checkin_best_streak`). Mọi giao dịch cộng/trừ điểm đều được ghi lịch sử vào `pvp_point_ledger`.
+- **Điểm cuối**:
+  - `GET /api/v2/checkin/status`: Trả về `{ checked_in_today, current_streak, best_streak, effective_display_streak, next_cycle_day, today_reward, rewards_7d, pvp_points, next_reset_at_utc }`.
+  - `POST /api/v2/checkin/claim`: Cộng điểm hôm nay trong transaction (`200 OK`) hoặc trả `409 Conflict` nếu hôm nay đã điểm danh.
+
+### 12.2 Ghép Cặp 1v1, Chọn Bài Tự Động & Theo Dõi Hiện Diện
+
+- **Điều kiện số dư**: Tham gia hàng đợi (`POST /api/v2/pvp/queue/join`) yêu cầu `pvp_points >= stake_points` (mặc định `20`).
+- **Biên độ ghép cặp mở rộng dần**: Tự động ghép đôi thủ có mức chênh rating gần nhất trong các khung mở rộng (`±200` dưới `15s`, `±400` dưới `30s`, `±800` dưới `45s`, bất kỳ từ `45s`) với khóa dòng `FOR UPDATE SKIP LOCKED`.
+- **Chọn bài công bằng**: Tính điểm mục tiêu từ trung bình `profiles.rating` hai người (nếu cả hai `0`, lấy trung bình các bài đã `AC` có độ khó, hoặc chọn ngẫu nhiên thuần túy khi chưa giải bài nào), mở rộng dải rating `[±200, ±400, ±800, bất kỳ]` và luôn loại trừ bài mà một trong hai người đã `AC` trước đó.
+- **Bảo mật bài nộp & Thắng tức thì khi AC**: Bài nộp trong trận PvP đang diễn ra (`POST /api/v2/pvp/match/{id}/submit`) được ẩn khỏi đối thủ và danh sách công khai. Người đầu tiên đạt `AC` (`grading_phase = 'full'`) thắng ngay lập tức (`+stake_points` cho người thắng / `-stake_points` cho người thua, không âm dưới `0`).
+- **Ân hạn mất kết nối 5 phút & Thẻ Vào lại nổi toàn cục**: Rời trang `/pvp/match/{id}` hoặc mất kết nối gửi tín hiệu `POST /api/v2/pvp/match/{id}/presence` (`{ "state": "left" }`, bắt đầu đếm ngược `300s` tới `forfeit_deadline`). Quay lại đấu trường gửi `{ "state": "connected" }` để hủy hẹn giờ thua. Quá hạn `forfeit_deadline`, bộ giám sát xử `forfeit_disconnect`; nếu cả hai cùng quá hạn, xử `draw_both_disconnect` và trừ `draw_penalty_points` mỗi bên.
+- **Phân định thắng thua khi hết giờ 1 giờ**: Hết `duration_secs` (mặc định `3600s`) xét lần lượt: (1) `best_score` cao hơn, (2) tổng `(best_score_at - started_at) + wrong_subs_before_best * wrong_sub_penalty_secs` thấp hơn (`300s` phạt mỗi lần nộp sai trước khi đạt điểm cao nhất), (3) ít lần nộp hơn. Nếu bằng nhau hoàn toàn, xử `draw_timeout` (`-draw_penalty_points` mỗi bên, luôn ràng buộc `0 <= draw_penalty_points < stake_points`).
+
+| Điểm cuối | Phân quyền | Mục đích |
+|---|---|---|
+| `GET /api/v2/pvp/overview` | `AuthUser` | Thông số PvP cá nhân, hàng đợi hiện tại, `queue_size`, `active_match` và cấu hình |
+| `POST /api/v2/pvp/queue/join` | `AuthUser` | Vào hàng đợi `1v1` (`400` nếu tắt PvP hoặc thiếu điểm cược, `409` nếu đang trong trận) |
+| `POST /api/v2/pvp/queue/leave` | `AuthUser` | Hủy tìm trận khỏi hàng đợi |
+| `GET /api/v2/pvp/active` | `AuthUser` | Tóm tắt trận đang diễn ra phục vụ thẻ nổi toàn cục `Vào lại / Đầu hàng` |
+| `GET /api/v2/pvp/match/{id}` | Đấu thủ trong trận | Đề bài độc lập, chỉ số hai bên (ẩn mã nguồn đối thủ) và bài nộp của riêng người gọi (`403` với người ngoài) |
+| `POST /api/v2/pvp/match/{id}/presence` | Đấu thủ trong trận | Cập nhật trạng thái `connected` hoặc `left` (hỗ trợ cả `application/json` & `text/plain`) |
+| `POST /api/v2/pvp/match/{id}/submit` | Đấu thủ trong trận | Nộp lời giải riêng cho trận PvP đang diễn ra |
+| `POST /api/v2/pvp/match/{id}/surrender` | Đấu thủ trong trận | Đầu hàng ngay lập tức (`finish_reason = 'surrender'`) |
+| `GET /api/v2/pvp/history` | `AuthUser` | Lịch sử trận PvP cá nhân phân trang (`outcome`, tỉ số, lý do kết thúc, `points_delta`) |
+| `GET /api/v2/pvp/leaderboard` | Công khai | Bảng xếp hạng PvP theo `pvp_points DESC, pvp_wins DESC, id ASC` |
+| `GET/PUT /api/v2/admin/pvp/settings` | `RequireGlobalAdmin` | Xem hoặc cập nhật cấu hình PvP & thưởng 7 ngày (`draw_penalty_points < stake_points`), ghi nhật ký kiểm toán `site_settings` |
+
