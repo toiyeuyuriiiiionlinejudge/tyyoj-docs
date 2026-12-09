@@ -227,7 +227,9 @@ TYYOJ provides a real-time **1v1 Ranked PvP Arena** backed by a dedicated `pvp_p
 
 ### 12.2 1v1 Matchmaking, Problem Selection & Live Presence
 
-- **Balance Guard**: Entering the queue (`POST /api/v2/pvp/queue/join`) requires `pvp_points >= stake_points` (default `20`).
+- **Balance & Dodge Penalty Guard**: Entering the queue (`POST /api/v2/pvp/queue/join`) requires `pvp_points >= stake_points` (default `20`), rejects users with an active `pvp_queue_ban_until` (`429 PVP_QUEUE_BANNED`), and returns `state: "queued" | "ready_check" | "matched"`.
+- **15-Second Ready-Check & Priority Requeue**: Matchmaking pairs closest ratings (`ORDER BY priority_boost DESC, queued_at ASC`) into a `'pending'` `pvp_ready_checks` prompt (`pvp_ready_check_created` / `pvp_ready_check_update`). Both players accept via `POST /api/v2/pvp/ready-check/{id}/respond` (`accept`) to start the duel. Declining or timing out cancels the prompt (`pvp_ready_check_cancelled`), applies a linear daily queue cooldown `min(pvp_ready_penalty_max_secs, pvp_ready_penalty_base_secs * daily_miss_count)` (default `15s * N`, max `86400s`, resetting at UTC+7 midnight), and priority-requeues the ready/non-declining opponent with `priority_boost = 1`.
+- **Unified Global Leaderboards & Profile Stats**: `/api/v2/rankings` (aliases `/api/v2/users`) supports `tab=overall|pvp|streak` (`win_rate` included for PvP; live UTC+7 streak decay computed for Streak), alongside `GET /api/v2/leaderboard/streaks`. `GET /api/v2/user/{username}` returns both `pvp_stats` (with up to 5 recent matches) and `checkin_stats`, while `GET /api/v2/auth/me` exposes `checked_in_today`, `checkin_enabled`, and `pvp_queue_ban_until`.
 - **Expanding Matchmaking Windows**: Matchmaking pairs closest ratings within widening time windows (`±200` for `<15s`, `±400` for `<30s`, `±800` for `<45s`, any rating after `45s`) using row-level `FOR UPDATE SKIP LOCKED`.
 - **Fresh Problem Selection**: Computes average rating `(r1 + r2) / 2` from `profiles.rating` (falling back to solved rated problems' average, or pure random selection when unrated with zero solves), expands rating bands `[±200, ±400, ±800, any]`, and excludes any problem previously `AC`'d by either player.
 - **Submission Privacy & First-AC Instant Win**: Submissions inside an active PvP match (`POST /api/v2/pvp/match/{id}/submit`) remain hidden from opponents and public lists while active. The first `AC` (`grading_phase = 'full'`) ends the match immediately (`+stake_points` winner / `-stake_points` loser clamped at `0`).
@@ -236,15 +238,23 @@ TYYOJ provides a real-time **1v1 Ranked PvP Arena** backed by a dedicated `pvp_p
 
 | Endpoint | Authorization | Purpose |
 |---|---|---|
-| `GET /api/v2/pvp/overview` | `AuthUser` | Returns user PvP stats, active queue entry, `queue_size`, `active_match`, and platform settings |
-| `POST /api/v2/pvp/queue/join` | `AuthUser` | Joins `1v1` queue (`400` if disabled or `pvp_points < stake_points`, `409` if already in active match) |
+| `GET /api/v2/pvp/overview` | `AuthUser` | Returns user PvP stats, active queue entry, `pending_ready_check`, queue cooldown info, `queue_size`, `active_match`, and platform settings |
+| `POST /api/v2/pvp/queue/join` | `AuthUser` | Joins `1v1` queue (`400` if disabled or `< stake_points`, `429 PVP_QUEUE_BANNED` on ready-check cooldown, `409` if already matched/pending) |
 | `POST /api/v2/pvp/queue/leave` | `AuthUser` | Removes caller from matchmaking queue |
-| `GET /api/v2/pvp/active` | `AuthUser` | Lightweight active-match summary for global floating Rejoin/Surrender card |
+| `POST /api/v2/pvp/ready-check/{id}/respond` | Pending participant | Accepts (`accept`) or declines (`decline`) a pending 15s match ready-check prompt |
+| `GET /api/v2/pvp/active` | `AuthUser` | Lightweight active-match, pending ready-check, and queue ban summary for global modals/floating Rejoin card |
 | `GET /api/v2/pvp/match/{id}` | Match participant | Isolated problem statement, participant metrics (no opponent code), and caller's own submissions (`403` otherwise) |
 | `POST /api/v2/pvp/match/{id}/presence` | Match participant | Updates `connected` or `left` presence (`application/json` & `text/plain` compatible) |
 | `POST /api/v2/pvp/match/{id}/submit` | Match participant | Submits solution exclusively to active PvP match |
 | `POST /api/v2/pvp/match/{id}/surrender` | Match participant | Forfeits active match immediately (`finish_reason = 'surrender'`) |
 | `GET /api/v2/pvp/history` | `AuthUser` | Paginated personal PvP match history (`outcome`, scores, finish reason, `points_delta`) |
-| `GET /api/v2/pvp/leaderboard` | Public | Ranked PvP leaderboard sorted by `pvp_points DESC, pvp_wins DESC, id ASC` |
-| `GET/PUT /api/v2/admin/pvp/settings` | `RequireGlobalAdmin` | Inspect or update PvP & 7-day check-in config (`draw_penalty_points < stake_points`), audited under `site_settings` |
+| `GET /api/v2/pvp/leaderboard` / `GET /api/v2/rankings?tab=pvp` | Public | Ranked PvP leaderboard with `win_rate`, sorted by `pvp_points DESC, pvp_wins DESC, id ASC` |
+| `GET /api/v2/leaderboard/streaks` / `GET /api/v2/rankings?tab=streak` | Public | Ranked Daily Check-In streak leaderboard computed with live UTC+7 decay |
+| `GET /api/v2/admin/checkin/overview` | `RequireGlobalAdmin` | Daily Check-In KPI summary, recent claims, and top streak holders |
+| `PUT /api/v2/admin/checkin/settings` | `RequireGlobalAdmin` | Toggles `checkin_enabled` and edits 7-day check-in rewards (audited in `admin_audit_logs`) |
+| `POST /api/v2/admin/checkin/users/{user_id}/adjust` | `RequireGlobalAdmin` | Adjusts a user's current/best streak or resets today's UTC+7 claim (audited) |
+| `GET /api/v2/admin/pvp/overview` | `RequireGlobalAdmin` | Live queue, pending ready-checks, active/recent matches, and active dodge cooldowns |
+| `GET/PUT /api/v2/admin/pvp/settings` | `RequireGlobalAdmin` | Inspect or update PvP, ready-check cooldowns & check-in config (`draw_penalty_points < stake_points`), audited under `site_settings` |
+| `POST /api/v2/admin/pvp/matches/{match_id}/cancel` | `RequireGlobalAdmin` | Safely cancels an active PvP match with `admin_cancelled` and zero point transfer (audited) |
+| `POST /api/v2/admin/pvp/users/{user_id}/adjust` | `RequireGlobalAdmin` | Adjusts `pvp_points` (recording `pvp_point_ledger`) and/or clears dodge cooldowns (audited) |
 

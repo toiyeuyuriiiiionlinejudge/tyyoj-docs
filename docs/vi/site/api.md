@@ -227,7 +227,9 @@ TYYOJ cung cấp **Đấu trường PvP xếp hạng 1v1** theo thời gian th�
 
 ### 12.2 Ghép Cặp 1v1, Chọn Bài Tự Động & Theo Dõi Hiện Diện
 
-- **Điều kiện số dư**: Tham gia hàng đợi (`POST /api/v2/pvp/queue/join`) yêu cầu `pvp_points >= stake_points` (mặc định `20`).
+- **Điều kiện số dư & Khóa né trận**: Tham gia hàng đợi (`POST /api/v2/pvp/queue/join`) yêu cầu `pvp_points >= stake_points` (mặc định `20`), chặn tài khoản đang chịu phạt `pvp_queue_ban_until` (`429 PVP_QUEUE_BANNED`) và trả về `state: "queued" | "ready_check" | "matched"`.
+- **Xác nhận vào trận 15 giây & Ưu tiên xếp lại**: Ghép cặp ưu tiên `priority_boost DESC, queued_at ASC`, tạo phiên chờ `pvp_ready_checks` (`pvp_ready_check_created` / `pvp_ready_check_update`). Cả hai xác nhận qua `POST /api/v2/pvp/ready-check/{id}/respond` (`accept`) để khởi tạo trận đấu. Nếu từ chối hoặc quá hạn, hệ thống phát `pvp_ready_check_cancelled`, phạt tuyến tính theo ngày `min(pvp_ready_penalty_max_secs, pvp_ready_penalty_base_secs * daily_miss_count)` (mặc định `15s * N`, tối đa `86400s`, đặt lại lúc 00:00 UTC+7) và đưa đối thủ hợp lệ trở lại đầu hàng đợi (`priority_boost = 1`).
+- **Bảng xếp hạng hợp nhất & Hồ sơ cá nhân**: `/api/v2/rankings` (bí danh `/api/v2/users`) hỗ trợ `tab=overall|pvp|streak` (có `win_rate` cho PvP; tính chuỗi thực UTC+7 cho Streak) song song `GET /api/v2/leaderboard/streaks`. `GET /api/v2/user/{username}` trả về `pvp_stats` (kèm tối đa 5 trận gần nhất) và `checkin_stats`, còn `GET /api/v2/auth/me` trả thêm `checked_in_today`, `checkin_enabled` và `pvp_queue_ban_until`.
 - **Biên độ ghép cặp mở rộng dần**: Tự động ghép đôi thủ có mức chênh rating gần nhất trong các khung mở rộng (`±200` dưới `15s`, `±400` dưới `30s`, `±800` dưới `45s`, bất kỳ từ `45s`) với khóa dòng `FOR UPDATE SKIP LOCKED`.
 - **Chọn bài công bằng**: Tính điểm mục tiêu từ trung bình `profiles.rating` hai người (nếu cả hai `0`, lấy trung bình các bài đã `AC` có độ khó, hoặc chọn ngẫu nhiên thuần túy khi chưa giải bài nào), mở rộng dải rating `[±200, ±400, ±800, bất kỳ]` và luôn loại trừ bài mà một trong hai người đã `AC` trước đó.
 - **Bảo mật bài nộp & Thắng tức thì khi AC**: Bài nộp trong trận PvP đang diễn ra (`POST /api/v2/pvp/match/{id}/submit`) được ẩn khỏi đối thủ và danh sách công khai. Người đầu tiên đạt `AC` (`grading_phase = 'full'`) thắng ngay lập tức (`+stake_points` cho người thắng / `-stake_points` cho người thua, không âm dưới `0`).
@@ -236,15 +238,23 @@ TYYOJ cung cấp **Đấu trường PvP xếp hạng 1v1** theo thời gian th�
 
 | Điểm cuối | Phân quyền | Mục đích |
 |---|---|---|
-| `GET /api/v2/pvp/overview` | `AuthUser` | Thông số PvP cá nhân, hàng đợi hiện tại, `queue_size`, `active_match` và cấu hình |
-| `POST /api/v2/pvp/queue/join` | `AuthUser` | Vào hàng đợi `1v1` (`400` nếu tắt PvP hoặc thiếu điểm cược, `409` nếu đang trong trận) |
+| `GET /api/v2/pvp/overview` | `AuthUser` | Thông số PvP cá nhân, hàng đợi hiện tại, `pending_ready_check`, trạng thái khóa hàng đợi, `queue_size`, `active_match` và cấu hình |
+| `POST /api/v2/pvp/queue/join` | `AuthUser` | Vào hàng đợi `1v1` (`400` nếu tắt PvP/thiếu điểm, `429 PVP_QUEUE_BANNED` khi đang bị khóa, `409` nếu đang đấu/chờ xác nhận) |
 | `POST /api/v2/pvp/queue/leave` | `AuthUser` | Hủy tìm trận khỏi hàng đợi |
-| `GET /api/v2/pvp/active` | `AuthUser` | Tóm tắt trận đang diễn ra phục vụ thẻ nổi toàn cục `Vào lại / Đầu hàng` |
+| `POST /api/v2/pvp/ready-check/{id}/respond` | Đấu thủ được ghép | Xác nhận sẵn sàng (`accept`) hoặc từ chối (`decline`) phiên chờ 15 giây |
+| `GET /api/v2/pvp/active` | `AuthUser` | Tóm tắt trận đang diễn ra, phiên chờ xác nhận và khóa hàng đợi cho hộp thoại toàn cục |
 | `GET /api/v2/pvp/match/{id}` | Đấu thủ trong trận | Đề bài độc lập, chỉ số hai bên (ẩn mã nguồn đối thủ) và bài nộp của riêng người gọi (`403` với người ngoài) |
 | `POST /api/v2/pvp/match/{id}/presence` | Đấu thủ trong trận | Cập nhật trạng thái `connected` hoặc `left` (hỗ trợ cả `application/json` & `text/plain`) |
 | `POST /api/v2/pvp/match/{id}/submit` | Đấu thủ trong trận | Nộp lời giải riêng cho trận PvP đang diễn ra |
 | `POST /api/v2/pvp/match/{id}/surrender` | Đấu thủ trong trận | Đầu hàng ngay lập tức (`finish_reason = 'surrender'`) |
 | `GET /api/v2/pvp/history` | `AuthUser` | Lịch sử trận PvP cá nhân phân trang (`outcome`, tỉ số, lý do kết thúc, `points_delta`) |
-| `GET /api/v2/pvp/leaderboard` | Công khai | Bảng xếp hạng PvP theo `pvp_points DESC, pvp_wins DESC, id ASC` |
-| `GET/PUT /api/v2/admin/pvp/settings` | `RequireGlobalAdmin` | Xem hoặc cập nhật cấu hình PvP & thưởng 7 ngày (`draw_penalty_points < stake_points`), ghi nhật ký kiểm toán `site_settings` |
+| `GET /api/v2/pvp/leaderboard` / `GET /api/v2/rankings?tab=pvp` | Công khai | Bảng xếp hạng PvP kèm `win_rate` theo `pvp_points DESC, pvp_wins DESC, id ASC` |
+| `GET /api/v2/leaderboard/streaks` / `GET /api/v2/rankings?tab=streak` | Công khai | Bảng xếp hạng Chuỗi điểm danh theo trạng thái UTC+7 thực tế |
+| `GET /api/v2/admin/checkin/overview` | `RequireGlobalAdmin` | Thống kê KPI Điểm danh, nhật ký điểm danh gần đây và Top chuỗi điểm danh |
+| `PUT /api/v2/admin/checkin/settings` | `RequireGlobalAdmin` | Bật/tắt `checkin_enabled` và chỉnh mốc thưởng 7 ngày (ghi `admin_audit_logs`) |
+| `POST /api/v2/admin/checkin/users/{user_id}/adjust` | `RequireGlobalAdmin` | Điều chỉnh chuỗi hiện tại/kỷ lục hoặc đặt lại điểm danh hôm nay (ghi kiểm toán) |
+| `GET /api/v2/admin/pvp/overview` | `RequireGlobalAdmin` | Giám sát hàng đợi, phiên chờ Ready-Check, trận đấu và danh sách khóa hàng đợi |
+| `GET/PUT /api/v2/admin/pvp/settings` | `RequireGlobalAdmin` | Xem hoặc cập nhật cấu hình PvP, khóa né trận & thưởng 7 ngày (`draw_penalty_points < stake_points`), ghi `site_settings` |
+| `POST /api/v2/admin/pvp/matches/{match_id}/cancel` | `RequireGlobalAdmin` | Hủy an toàn trận đang diễn ra với lý do `admin_cancelled` và 0 biến động điểm (ghi kiểm toán) |
+| `POST /api/v2/admin/pvp/users/{user_id}/adjust` | `RequireGlobalAdmin` | Điều chỉnh `pvp_points` (ghi `pvp_point_ledger`) và/hoặc gỡ khóa hàng đợi (ghi kiểm toán) |
 
