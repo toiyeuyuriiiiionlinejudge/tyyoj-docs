@@ -258,3 +258,44 @@ TYYOJ cung cấp **Đấu trường PvP xếp hạng 1v1** theo thời gian th�
 | `POST /api/v2/admin/pvp/matches/{match_id}/cancel` | `RequireGlobalAdmin` | Hủy an toàn trận đang diễn ra với lý do `admin_cancelled` và 0 biến động điểm (ghi kiểm toán) |
 | `POST /api/v2/admin/pvp/users/{user_id}/adjust` | `RequireGlobalAdmin` | Điều chỉnh `pvp_points` (ghi `pvp_point_ledger`) và/hoặc gỡ khóa hàng đợi (ghi kiểm toán) |
 
+---
+
+## 13. Vai Trò Đã Xác Thực (50 MiB), Kho Ảnh WebP Không Suy Giảm & Hệ Thống Chat 5 Kênh
+
+### 13.1 Vai Trò Verified User, Trạng Thái Xác Thực Email & Hạn Mức Lưu Trữ
+
+- **Hạn mức lưu trữ (`users.is_verified` & `users.storage_quota_bytes`)**:
+  - Tài khoản thường chưa xác thực (`is_verified = false`, `admin_tier = 'none'`): hạn mức `0 byte` (`403 VERIFIED_ROLE_REQUIRED`).
+  - **Tài khoản Đã xác thực (`Verified User`)** (`is_verified = true`, bật qua `PUT /api/v2/admin/users/{id}/verified`): mở khóa **`52.428.800` byte (`50 MiB`)** dùng chung cho Kho ảnh cá nhân (`/media`) và đính kèm ảnh trong Chat (`POST /api/v2/media/me/upload`, ghi nhật ký `admin_audit_logs`).
+  - Nhân sự / Quản trị / Chủ sở hữu (`is_staff = true`, `is_superuser = true`, hoặc `admin_tier != 'none'`): không giới hạn dung lượng trừ khi cấu hình giới hạn riêng.
+- **Trình giữ chỗ Xác thực Email (`"in_development"`)**:
+  - `GET /api/v2/auth/verification-status`: trả về `{ is_verified, verified_at, verified_method, smtp_status: "in_development", used_bytes, quota_bytes, remaining_bytes }`.
+  - `POST /api/v2/auth/verification/smtp/request`: trả về `501 Not Implemented` kèm `{ status: "in_development" }` trong khi tính năng gửi email tự động đang được hoàn thiện.
+
+### 13.2 Tối Ưu Ảnh WebP Không Suy Giảm Mức Tối Đa (`tyyoj-media`)
+
+- Điểm cuối nội bộ `POST /internal/compress-webp` trong `tyyoj-media` (xác thực qua `x-tyyoj-internal-key`, hoàn toàn ẩn khỏi Nginx công khai) kiểm tra định dạng qua chữ ký nhị phân (`PNG`, `JPEG`, `WebP`, `GIF`, `BMP <= 20 MiB`), nén ảnh tĩnh thành **WebP không suy giảm (`VP8L`)** (`cwebp -lossless -z 9 -m 6 -mt -metadata none`), giữ nguyên hoạt ảnh cho GIF nhiều khung hình (`gif2webp -m 6 -min_size -mt -metadata none`) và xóa toàn bộ siêu dữ liệu EXIF/ICC.
+- Giao dịch PostgreSQL khóa `FOR UPDATE` chỉ ghi nhận dung lượng `size_bytes` thực tế sau nén, hoàn nguyên và xóa tệp tạm ngay nếu vượt quá hạn mức (`413 STORAGE_QUOTA_EXCEEDED`).
+- `/api/v2/admin/media/upload` mặc định giữ nguyên byte gốc cho mọi tệp quản trị và kích hoạt nén WebP không suy giảm khi gửi header tùy chọn `x-tyyoj-compress-webp: true`.
+
+### 13.3 Hệ Thống Chat Thời Gian Thực 5 Kênh, Khóa Chống Gian Lận & Kiểm Duyệt
+
+| Kênh Chat | Mã kênh chuẩn hóa | Quy tắc truy cập & riêng tư |
+|---|---|---|
+| Phòng chung | `global:lobby` | Mở cho mọi tài khoản đã đăng nhập trừ khi bị khóa bởi PvP/Kỳ thi hoặc bị khóa chat |
+| Tin nhắn riêng | `dm:<min_uid>:<max_uid>` | Cưỡng chế quyền riêng tư `users.chat_allow_dm` (`everyone | org_only | none`), danh sách chặn `chat_user_blocks` và trạng thái "Đã xem" |
+| Tổ chức | `org:<organization_id>` | Giới hạn chặt chẽ cho thành viên và quản trị viên tổ chức (`is_org_member_user` / `is_org_admin_user`) |
+| Chat trận PvP | `pvp:<match_id>` | Chỉ đấu thủ tham gia trận và quản trị toàn cục; hoạt động độc lập khi các kênh ngoài bị khóa |
+| Chat Kỳ thi & Hỏi đáp | `contest:<contest_id>` | Thông báo từ Ban tổ chức và Hỏi đáp riêng tư thí sinh ↔ BTC (`clarification_only` trong lúc thi, tự động chuyển sang `open` sau khi kỳ thi kết thúc) |
+
+- **Khóa Chống Gian Lận Phía Máy Chủ (`check_user_chat_lock`)**:
+  - Khi đang trong trận PvP 1v1 (`pvp_matches.status = 'active'`), các API và phòng Socket.IO ngoài (`global`, `dm`, `org`) trả về **`403 CHAT_LOCKED_IN_PVP`** — chỉ cho phép trao đổi trong kênh `pvp:<match_id>`.
+  - Khi đang tham gia kỳ thi có `contests.lock_external_chat = true`, mọi kênh ngoài bị khóa với mã **`403 CHAT_LOCKED_IN_CONTEST`** — chỉ cho phép kênh `contest:<contest_id>`.
+- **Điểm cuối chính**:
+  - `GET /api/v2/chat/bootstrap`, `POST /api/v2/chat/dm`, `GET /api/v2/chat/contest/{key}/channel`, `GET /api/v2/chat/pvp/{match_id}/channel`
+  - `GET/POST /api/v2/chat/channels/{id}/messages` (JSON + multipart nén ảnh WebP), `POST .../read`, `POST .../typing`, `GET /api/v2/chat/channels/access`
+  - `PUT/DELETE /api/v2/chat/messages/{id}`, `POST /api/v2/chat/messages/{id}/reactions`, `POST /api/v2/chat/messages/{id}/pin`
+  - `GET/PUT /api/v2/chat/privacy`, `GET/POST /api/v2/chat/blocks`, `DELETE /api/v2/chat/blocks/{user_id}`, `GET /api/v2/chat/presence`, `GET /api/v2/chat/users/search`
+  - `GET /api/v2/admin/chat/overview`, `PUT /api/v2/admin/chat/settings`, `GET /api/v2/admin/chat/messages`, `GET/POST /api/v2/admin/chat/mutes`, `POST /api/v2/admin/chat/mutes/{id}/lift` (tất cả đều ghi `admin_audit_logs`).
+
+

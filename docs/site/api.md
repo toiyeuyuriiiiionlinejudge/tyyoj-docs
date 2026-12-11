@@ -258,3 +258,44 @@ TYYOJ provides a real-time **1v1 Ranked PvP Arena** backed by a dedicated `pvp_p
 | `POST /api/v2/admin/pvp/matches/{match_id}/cancel` | `RequireGlobalAdmin` | Safely cancels an active PvP match with `admin_cancelled` and zero point transfer (audited) |
 | `POST /api/v2/admin/pvp/users/{user_id}/adjust` | `RequireGlobalAdmin` | Adjusts `pvp_points` (recording `pvp_point_ledger`) and/or clears dodge cooldowns (audited) |
 
+---
+
+## 13. Verified User Role (50 MiB), Lossless WebP Media Vault, SMTP Placeholder & 5-Channel Realtime Chat
+
+### 13.1 Verified Role, SMTP Verification Placeholder & Quota Economics
+
+- **Storage Quotas (`users.is_verified` & `users.storage_quota_bytes`)**:
+  - Unverified standard accounts (`is_verified = false`, `admin_tier = 'none'`): `0 bytes` upload quota (`403 VERIFIED_ROLE_REQUIRED`).
+  - **Verified User** (`is_verified = true`, granted manually via `PUT /api/v2/admin/users/{id}/verified`): unlocks **`52,428,800` bytes (`50 MiB`)** personal storage pool shared across `/media` (Personal Media Vault) and Chat WebP image attachments (`POST /api/v2/media/me/upload`, audited in `admin_audit_logs`).
+  - Staff / Admin / Owner (`is_staff = true`, `is_superuser = true`, or `admin_tier != 'none'`): unlimited storage pool unless an explicit override is configured.
+- **Email Verification Placeholder (`"in_development"`)**:
+  - `GET /api/v2/auth/verification-status`: returns `{ is_verified, verified_at, verified_method, smtp_status: "in_development", used_bytes, quota_bytes, remaining_bytes }`.
+  - `POST /api/v2/auth/verification/smtp/request`: returns `501 Not Implemented` with `{ status: "in_development" }` while automated SMTP links remain under development.
+
+### 13.2 Max-Effort Lossless WebP Optimization (`tyyoj-media`)
+
+- `POST /internal/compress-webp` inside `tyyoj-media` (authenticated strictly via `x-tyyoj-internal-key`, never exposed publicly via Nginx) filters input by magic bytes (`PNG`, `JPEG`, `WebP`, `GIF`, `BMP <= 20 MiB`), converts still images to pure **lossless `VP8L` WebP** (`cwebp -lossless -z 9 -m 6 -mt -metadata none`), converts multi-frame GIF animations to **lossless animated WebP** (`gif2webp -m 6 -min_size -mt -metadata none`), and strips all EXIF/ICC metadata cleanly.
+- PostgreSQL `FOR UPDATE` quota locking commits only compressed final `size_bytes`, cleaning up partial files atomically on any failure or `413 STORAGE_QUOTA_EXCEEDED`.
+- `/api/v2/admin/media/upload` preserves exact raw bytes by default for arbitrary asset types and activates lossless WebP optimization when opt-in header `x-tyyoj-compress-webp: true` is present.
+
+### 13.3 5-Channel Realtime Chat, Anti-Cheat Locks & Moderation
+
+| Channel Scope | Deterministic Key | Access & Privacy Policy |
+|---|---|---|
+| Global Lobby | `global:lobby` | Available to all authenticated users unless locked by active PvP/Contest or muted |
+| Direct Message | `dm:<min_uid>:<max_uid>` | Enforces `users.chat_allow_dm` (`everyone | org_only | none`), `chat_user_blocks`, and DM `"Seen"` cursor tracking |
+| Organization | `org:<organization_id>` | Scoped strictly to organization members & admins (`is_org_member_user` / `is_org_admin_user`) |
+| PvP Match Chat | `pvp:<match_id>` | Participants & global admins only; active while external channels are locked |
+| Contest Chat & Q&A | `contest:<contest_id>` | Contest-scoped announcements + private contestant-to-organizer clarifications (`clarification_only` before `end_time`, automatically opening to `'open'` discussion after `end_time`) |
+
+- **Authoritative Anti-Cheat External Chat Locks (`check_user_chat_lock`)**:
+  - While participating in an active 1v1 PvP match (`pvp_matches.status = 'active'`), `global`, `dm`, and `org` endpoints + `chat:channel:*` Socket.IO room subscriptions return **`403 CHAT_LOCKED_IN_PVP`** (allowing only that match's `pvp:<match_id>` channel).
+  - While registered/participating in a running contest with `contests.lock_external_chat = true`, external channels return **`403 CHAT_LOCKED_IN_CONTEST`** (allowing only that contest's `contest:<contest_id>` channel).
+- **Endpoints**:
+  - `GET /api/v2/chat/bootstrap`, `POST /api/v2/chat/dm`, `GET /api/v2/chat/contest/{key}/channel`, `GET /api/v2/chat/pvp/{match_id}/channel`
+  - `GET/POST /api/v2/chat/channels/{id}/messages` (JSON + multipart lossless WebP upload), `POST .../read`, `POST .../typing`, `GET /api/v2/chat/channels/access`
+  - `PUT/DELETE /api/v2/chat/messages/{id}`, `POST /api/v2/chat/messages/{id}/reactions`, `POST /api/v2/chat/messages/{id}/pin`
+  - `GET/PUT /api/v2/chat/privacy`, `GET/POST /api/v2/chat/blocks`, `DELETE /api/v2/chat/blocks/{user_id}`, `GET /api/v2/chat/presence`, `GET /api/v2/chat/users/search`
+  - `GET /api/v2/admin/chat/overview`, `PUT /api/v2/admin/chat/settings`, `GET /api/v2/admin/chat/messages`, `GET/POST /api/v2/admin/chat/mutes`, `POST /api/v2/admin/chat/mutes/{id}/lift` (all audited in `admin_audit_logs`).
+
+

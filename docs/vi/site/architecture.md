@@ -162,6 +162,8 @@ Redis 7.4 là broker duy nhất (không còn RabbitMQ). Mọi khóa đều nằm
 | `tyyoj:revoked:*` | String | Bản băm SHA-256 của token phiên đã thu hồi, lưu đến khi hết hạn tự nhiên |
 | `tyyoj:stream:jobs:{p0,p1,p2,p3}` | Stream | Hàng đợi công việc chấm bài theo ưu tiên (`p0` cao nhất → `p3` thấp nhất) với consumer group và `XACK` |
 | `tyyoj:judges:telemetry` | Hash / JSON | Nhịp tim cụm máy chấm trực tiếp: trạng thái online, ping, tải, số slot chấm và ngôn ngữ |
+| `tyyoj:online_users` | ZSET (score=expiry_ms) | Trạng thái trực tuyến đa tab do `tyyoj-realtime` duy trì (TTL 90s) phục vụ Chat & tin nhắn riêng |
+| `tyyoj:rl:chat:u:{uid}` | Counter / TTL | Bộ đếm chống spam tin nhắn theo người dùng (`chat_rate_limit_count / chat_rate_limit_window_secs`) |
 | `@socket.io/redis-adapter` pub/sub | Pub/Sub | Phát tán Socket.IO giữa các bản sao `tyyoj-realtime` |
 
 ---

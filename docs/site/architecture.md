@@ -162,6 +162,8 @@ Redis 7.4 is the only broker (no RabbitMQ). Every key is namespaced under `tyyoj
 | `tyyoj:revoked:*` | String | SHA-256 digests of revoked session tokens, retained until natural expiry |
 | `tyyoj:stream:jobs:{p0,p1,p2,p3}` | Stream | Priority-ordered judging job queues (`p0` highest → `p3` lowest) with consumer groups and `XACK` |
 | `tyyoj:judges:telemetry` | Hash / JSON | Live judge fleet heartbeat: online state, ping, load, grading slots and languages |
+| `tyyoj:online_users` | ZSET (score=expiry_ms) | Multi-tab online presence refreshed by `tyyoj-realtime` (TTL 90s) and surfaced across Chat DMs/presence |
+| `tyyoj:rl:chat:u:{uid}` | Counter / TTL | Per-user sliding anti-spam limit enforcing `chat_rate_limit_count / chat_rate_limit_window_secs` |
 | `@socket.io/redis-adapter` pub/sub | Pub/Sub | Cross-instance Socket.IO fan-out between `tyyoj-realtime` replicas |
 
 ---
