@@ -10,7 +10,7 @@
 curl -fsSL https://raw.githubusercontent.com/toiyeuyuriiiiionlinejudge/tyyoj-installer/main/install.sh | bash
 ```
 
-Hỗ trợ nhập tương tác qua `/dev/tty` + mở `.env.production` bằng `nano`, hoặc chạy tự động bằng cờ (`--domain oj.example.com --port 7729 --tag v1.1.4 --no-edit`). Xem chi tiết toàn bộ biến tại [Tham chiếu `.env.production`, Thương hiệu & SEO](site/env-branding-seo.md).
+Hỗ trợ nhập tương tác qua `/dev/tty` + mở `.env.production` bằng `nano`, hoặc chạy tự động bằng cờ (`--domain oj.example.com --port 7729 --no-edit`). Bản dựng sẵn luôn tự động bám theo image `:latest` đồng bộ từ từng kho thành phần. Xem chi tiết toàn bộ biến tại [Tham chiếu `.env.production`, Thương hiệu & SEO](site/env-branding-seo.md).
 
 ---
 
@@ -105,10 +105,10 @@ cd tyyoj
 ./scripts/install_prebuilt.sh --non-interactive
 ```
 
-Có thể đổi cổng HTTP/Bridge hoặc ghim phiên bản image ngay từ biến môi trường:
+Có thể đổi cổng HTTP/Bridge ngay từ biến môi trường:
 
 ```bash
-TYYOJ_HTTP_PORT=7729 TYYOJ_BRIDGE_PORT=9999 TYYOJ_IMAGE_TAG=latest \
+TYYOJ_HTTP_PORT=7729 TYYOJ_BRIDGE_PORT=9999 \
   ./scripts/install_prebuilt.sh --non-interactive
 ```
 
@@ -119,7 +119,7 @@ TYYOJ_HTTP_PORT=7729 TYYOJ_BRIDGE_PORT=9999 TYYOJ_IMAGE_TAG=latest \
    cp .env.production.example .env.production
    chmod 600 .env.production
    ```
-2. Điền chuỗi bí mật (`openssl rand -hex 32`), mật khẩu DB/Redis, tên miền công khai `TYYOJ_PUBLIC_DOMAIN`, cấu hình thương hiệu/SEO, `TYYOJ_DEFAULT_MATH_ENGINE` / `TYYOJ_MEDIA_MATH_ENGINE`, `TYYOJ_IMAGE_TAG=v1.1.4` và `TYYOJ_OWNER_*`. Xem đầy đủ tại [Tham chiếu `.env.production`, Thương hiệu & SEO](site/env-branding-seo.md).
+2. Điền chuỗi bí mật (`openssl rand -hex 32`), mật khẩu DB/Redis, tên miền công khai `TYYOJ_PUBLIC_DOMAIN`, cấu hình thương hiệu/SEO, `TYYOJ_DEFAULT_MATH_ENGINE` / `TYYOJ_MEDIA_MATH_ENGINE` và `TYYOJ_OWNER_*`. Xem đầy đủ tại [Tham chiếu `.env.production`, Thương hiệu & SEO](site/env-branding-seo.md).
 3. Triển khai:
    ```bash
    ./scripts/deploy_prebuilt.sh
@@ -167,7 +167,7 @@ Cập nhật nhanh UI/Node:
 
 ## 5. Nâng Cấp Phiên Bản Rust GHCR Mới
 
-Sau khi kéo cập nhật kho Product bằng `git pull`, chạy lệnh hợp nhất ở thư mục gốc `~/tyyoj`:
+Bản dựng sẵn (`tyyoj` và `tyyoj-installer`) luôn kéo đồng bộ cặp image `:latest` được phát hành trực tiếp từ kho sở hữu (`tyyoj-backend:latest`, `tyyoj-judge:latest`, `tyyoj-ide-runner:latest`). Sau khi kéo cập nhật kho Product bằng `git pull`, chạy lệnh hợp nhất ở thư mục gốc `~/tyyoj`:
 
 ```bash
 cd ~/tyyoj
@@ -180,10 +180,14 @@ Quy trình `./update.sh` (tương đương `./scripts/update_prebuilt.sh`) thự
 2. Tạo bản sao lưu `.env.production.bak.*` (`chmod 600`) khi có biến mới và **chỉ chèn bổ sung** các khóa mới từ `.env.production.example`, tuyệt đối không ghi đè khóa bí mật hay thiết lập sẵn có.
 3. Làm mới các kho mã nguồn nhẹ (`tyyoj-frontend`, `tyyoj-realtime`, `tyyoj-media`, `tyyoj-docs`) trong `./sources/` (bỏ qua bằng `--no-subrepo-pull`).
 4. Chạy sao lưu an toàn trước khi migrate qua `tyyoj-backup-prod` (bỏ qua bằng `--skip-backup`).
-5. Gọi `./scripts/deploy_prebuilt.sh` để kéo image Rust GHCR, build lại UI/`npm`, chạy migration PostgreSQL, khởi động lại stack và kiểm tra `/api/v2/health`.
+5. Gọi `./scripts/deploy_prebuilt.sh` để kéo các image Rust GHCR `:latest`, build lại UI/`npm`, chạy migration PostgreSQL, khởi động lại stack và kiểm tra `/api/v2/health`.
 6. Sau khi `/api/v2/health` đạt chuẩn, tự động dọn dẹp image dư (`podman image prune -f`, bỏ qua bằng `--no-prune`).
 
-Các cờ hỗ trợ: `--tag <tag>`, `--save-tag`, `--pull-self`, `--no-subrepo-pull`, `--no-pull`, `--skip-backup`, `--skip-migrate`, `--fast`, `--no-prune`, `--compact`.
+Các cờ hỗ trợ: `--pull-self`, `--no-subrepo-pull`, `--no-pull`, `--skip-backup`, `--skip-migrate`, `--fast`, `--no-prune`, `--compact`.
+
+Bản binary dựng sẵn độc lập (`linux x86_64`) kèm `SHA256SUMS` được từng kho phát hành tại:
+- [`tyyoj-backend/releases/latest`](https://github.com/toiyeuyuriiiiionlinejudge/tyyoj-backend/releases/latest)
+- [`tyyoj-judge/releases/latest`](https://github.com/toiyeuyuriiiiionlinejudge/tyyoj-judge/releases/latest)
 
 ---
 
