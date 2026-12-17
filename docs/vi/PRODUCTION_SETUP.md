@@ -10,7 +10,7 @@
 curl -fsSL https://raw.githubusercontent.com/toiyeuyuriiiiionlinejudge/tyyoj-installer/main/install.sh | bash
 ```
 
-Hỗ trợ nhập tương tác qua `/dev/tty` + mở `.env.production` bằng `nano`, hoặc chạy tự động bằng cờ (`--domain oj.example.com --port 7729 --tag v1.1.2 --no-edit`). Xem chi tiết toàn bộ biến tại [Tham chiếu `.env.production`, Thương hiệu & SEO](site/env-branding-seo.md).
+Hỗ trợ nhập tương tác qua `/dev/tty` + mở `.env.production` bằng `nano`, hoặc chạy tự động bằng cờ (`--domain oj.example.com --port 7729 --tag v1.1.3 --no-edit`). Xem chi tiết toàn bộ biến tại [Tham chiếu `.env.production`, Thương hiệu & SEO](site/env-branding-seo.md).
 
 ---
 
@@ -119,7 +119,7 @@ TYYOJ_HTTP_PORT=7729 TYYOJ_BRIDGE_PORT=9999 TYYOJ_IMAGE_TAG=latest \
    cp .env.production.example .env.production
    chmod 600 .env.production
    ```
-2. Điền chuỗi bí mật (`openssl rand -hex 32`), mật khẩu DB/Redis, tên miền công khai `TYYOJ_PUBLIC_DOMAIN`, cấu hình thương hiệu/SEO, `TYYOJ_DEFAULT_MATH_ENGINE` / `TYYOJ_MEDIA_MATH_ENGINE`, `TYYOJ_IMAGE_TAG=v1.1.2` và `TYYOJ_OWNER_*`. Xem đầy đủ tại [Tham chiếu `.env.production`, Thương hiệu & SEO](site/env-branding-seo.md).
+2. Điền chuỗi bí mật (`openssl rand -hex 32`), mật khẩu DB/Redis, tên miền công khai `TYYOJ_PUBLIC_DOMAIN`, cấu hình thương hiệu/SEO, `TYYOJ_DEFAULT_MATH_ENGINE` / `TYYOJ_MEDIA_MATH_ENGINE`, `TYYOJ_IMAGE_TAG=v1.1.3` và `TYYOJ_OWNER_*`. Xem đầy đủ tại [Tham chiếu `.env.production`, Thương hiệu & SEO](site/env-branding-seo.md).
 3. Triển khai:
    ```bash
    ./scripts/deploy_prebuilt.sh
