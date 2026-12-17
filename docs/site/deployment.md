@@ -51,4 +51,4 @@ For automated verification:
 - Rust suites (`cargo test`, `cargo clippy --all-targets --all-features -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`) validate shared types, branding/SEO SSR, permissions, and sandboxing.
 - Frontend suites (`npx tsc --noEmit`, `npx eslint . --max-warnings=0`, `npm test`, `npm run build`) validate TypeScript safety, zero-CDN offline bundling, and UI components.
 
-Use `./scripts/deploy_prebuilt.sh` in `tyyoj` for prebuilt installations, or `./scripts/deploy_prod_port7729.sh` in `tyyoj-infra` when building from source. Read [Production Setup](../PRODUCTION_SETUP.md) before restoring backups.
+Use `./scripts/deploy_prebuilt.sh` (or `./update.sh` after `git pull`) in `tyyoj` for prebuilt installations, or `./scripts/deploy_prod_port7729.sh` (and `./update.sh` in `tyyoj-src`) when building from source. Read [Production Setup](../PRODUCTION_SETUP.md) before restoring backups.

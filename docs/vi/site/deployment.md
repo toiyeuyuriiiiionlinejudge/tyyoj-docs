@@ -51,4 +51,4 @@ Kiểm thử tự động tiêu chuẩn:
 - Rust (`cargo test`, `cargo clippy --all-targets --all-features -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`) kiểm tra kiểu dữ liệu dùng chung, SSR SEO/thương hiệu, phân quyền và sandbox.
 - Frontend (`npx tsc --noEmit`, `npx eslint . --max-warnings=0`, `npm test`, `npm run build`) kiểm tra an toàn TypeScript, đóng gói 100% nội bộ không CDN ngoài và giao diện React.
 
-Dùng `./scripts/deploy_prebuilt.sh` trong `tyyoj` cho bản Product dựng sẵn, hoặc `./scripts/deploy_prod_port7729.sh` trong `tyyoj-infra` khi tự biên dịch từ mã nguồn. Đọc kỹ [Hướng dẫn Triển khai Production](../PRODUCTION_SETUP.md) trước khi khôi phục dữ liệu.
+Dùng `./scripts/deploy_prebuilt.sh` (hoặc `./update.sh` sau khi `git pull`) trong `tyyoj` cho bản Product dựng sẵn, hoặc `./scripts/deploy_prod_port7729.sh` (và `./update.sh` trong `tyyoj-src`) khi tự biên dịch từ mã nguồn. Đọc kỹ [Hướng dẫn Triển khai Production](../PRODUCTION_SETUP.md) trước khi khôi phục dữ liệu.

@@ -10,7 +10,7 @@
 curl -fsSL https://raw.githubusercontent.com/toiyeuyuriiiiionlinejudge/tyyoj-installer/main/install.sh | bash
 ```
 
-Supports interactive `/dev/tty` prompts + opening `.env.production` in `nano`, or unattended CLI flags (`--domain oj.example.com --port 7729 --tag v1.1.1 --no-edit`). See [`.env.production`, Branding & SEO Guide](site/env-branding-seo.md) for all variables.
+Supports interactive `/dev/tty` prompts + opening `.env.production` in `nano`, or unattended CLI flags (`--domain oj.example.com --port 7729 --tag v1.1.2 --no-edit`). See [`.env.production`, Branding & SEO Guide](site/env-branding-seo.md) for all variables.
 
 ---
 
@@ -128,7 +128,7 @@ TYYOJ_HTTP_PORT=7729 TYYOJ_BRIDGE_PORT=9999 TYYOJ_IMAGE_TAG=latest \
    cp .env.production.example .env.production
    chmod 600 .env.production
    ```
-2. Set strong secrets (`openssl rand -hex 32`) for `TYYOJ_PG_PASSWORD`, `TYYOJ_REDIS_PASSWORD`, `TYYOJ_JWT_SECRET`, `TYYOJ_BRIDGE_SECRET`, `TYYOJ_CAMO_KEY`, `TYYOJ_INTERNAL_BROADCAST_SECRET`, `IDE_RUNNER_SECRET`, and `TYYOJ_CLOUDFLARED_ENCRYPTION_KEY`, plus `TYYOJ_PUBLIC_DOMAIN`, branding/SEO keys, `TYYOJ_DEFAULT_MATH_ENGINE` / `TYYOJ_MEDIA_MATH_ENGINE`, `TYYOJ_IMAGE_TAG=v1.1.1`, and `TYYOJ_OWNER_*`. See [`.env.production` Reference](site/env-branding-seo.md).
+2. Set strong secrets (`openssl rand -hex 32`) for `TYYOJ_PG_PASSWORD`, `TYYOJ_REDIS_PASSWORD`, `TYYOJ_JWT_SECRET`, `TYYOJ_BRIDGE_SECRET`, `TYYOJ_CAMO_KEY`, `TYYOJ_INTERNAL_BROADCAST_SECRET`, `IDE_RUNNER_SECRET`, and `TYYOJ_CLOUDFLARED_ENCRYPTION_KEY`, plus `TYYOJ_PUBLIC_DOMAIN`, branding/SEO keys, `TYYOJ_DEFAULT_MATH_ENGINE` / `TYYOJ_MEDIA_MATH_ENGINE`, `TYYOJ_IMAGE_TAG=v1.1.2`, and `TYYOJ_OWNER_*`. See [`.env.production` Reference](site/env-branding-seo.md).
 3. Deploy:
    ```bash
    ./scripts/deploy_prebuilt.sh
@@ -177,13 +177,23 @@ For fast subsequent UI/config updates:
 
 ## 5. Upgrading Prebuilt Releases
 
-Pin a release tag via `TYYOJ_IMAGE_TAG=vYYYY.MM.DD-rN` in `.env.production` or track `latest`:
+Pin a release tag via `TYYOJ_IMAGE_TAG` in `.env.production` or track `latest`, then run the unified update entrypoint from the `tyyoj` repository root:
 
 ```bash
-./scripts/update_prebuilt.sh
+cd ~/tyyoj
+git pull
+./update.sh
 ```
 
-`update_prebuilt.sh` creates a pre-upgrade safety backup via `tyyoj-backup-prod`, pulls the latest `tyyoj` scripts and HTTPS frontend/Node/docs repos, pulls the updated GHCR Rust images, runs any new SQLx migrations, and restarts all containers cleanly.
+What `./update.sh` (or `./scripts/update_prebuilt.sh`) does automatically:
+1. Acquires the `O_CLOEXEC` maintenance lock cleanly.
+2. Creates a timestamped `chmod 600` backup (`.env.production.bak.*`) when needed and **non-destructively appends** any new keys from `.env.production.example` into `.env.production` without modifying existing secrets or settings.
+3. Refreshes lightweight HTTPS frontend/Node/docs repos under `./sources/` (skip with `--no-subrepo-pull`).
+4. Runs an immediate pre-migration backup via `tyyoj-backup-prod` before applying migrations (skip with `--skip-backup`).
+5. Runs `./scripts/deploy_prebuilt.sh` to pull GHCR Rust images, rebuild frontend/`npm` layers, migrate PostgreSQL, restart containers cleanly, and verify `/api/v2/health`.
+6. Prunes dangling Podman images after `/api/v2/health` passes green (`podman image prune -f`, skip with `--no-prune`).
+
+Supported flags: `--tag <tag>`, `--save-tag`, `--pull-self`, `--no-subrepo-pull`, `--no-pull`, `--skip-backup`, `--skip-migrate`, `--fast`, `--no-prune`, `--compact`.
 
 ---
 

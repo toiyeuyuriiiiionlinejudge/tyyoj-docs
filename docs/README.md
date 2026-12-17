@@ -18,8 +18,8 @@ curl -fsSL https://raw.githubusercontent.com/toiyeuyuriiiiionlinejudge/tyyoj-ins
 
 - **Prebuilt Rust Core (GHCR — Zero Cargo on Server)**: Pulls prebuilt Linux `x86_64` OCI images from GitHub Container Registry (`ghcr.io/toiyeuyuriiiiionlinejudge/tyyoj-backend`, `tyyoj-judge`, `tyyoj-ide-runner`) compiled by GitHub Actions in `tyyoj-src`. **Rust / `cargo` / `rustc` are NOT required on your production host.**
 - **Local `npm` & Static Builds**: Fetches only lightweight repositories via **HTTPS** (`tyyoj-frontend`, `tyyoj-realtime`, `tyyoj-media`, `tyyoj-docs`) and builds the React 19 Vite SPA + Node services locally.
-- **Rootless Podman & Least-Privilege Backup**: Runs 10 hardened Podman containers (`postgres`, `redis`, `tyyoj-backend`, `tyyoj-judge`, `tyyoj-ide-runner`, `tyyoj-realtime`, `tyyoj-media`, `tyyoj-docs`, `nginx`, and read-only daily `tyyoj-backup-prod` at `03:00 UTC+7` with `7`-day retention).
-- **Zero External CDNs**: 100% locally bundled frontend fonts, CodeMirror 6, KaTeX math typesetting, and Docsify documentation assets.
+- **Rootless Podman, Safe Updates & Least-Privilege Backup**: Runs 10 hardened Podman containers (`postgres`, `redis`, `tyyoj-backend`, `tyyoj-judge`, `tyyoj-ide-runner`, `tyyoj-realtime`, `tyyoj-media`, `tyyoj-docs`, `nginx`, and read-only daily `tyyoj-backup-prod` at `03:00 UTC+7` with `7`-day retention), customizable 2-line Navbar branding, and one-command `./update.sh` upgrades (non-destructive `.env.production` merge, pre-migration backup, health verification, and `podman image prune -f`).
+- **Zero External CDNs**: 100% locally bundled frontend fonts, CodeMirror 6, KaTeX / lazy-loaded MathJax SVG typesetting, and Docsify documentation assets.
 
 ---
 

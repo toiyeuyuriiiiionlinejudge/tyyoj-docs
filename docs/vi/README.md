@@ -18,8 +18,8 @@ curl -fsSL https://raw.githubusercontent.com/toiyeuyuriiiiionlinejudge/tyyoj-ins
 
 - **Nhân Rust Dựng Sẵn Trên GHCR (Không cần cài Rust/Cargo)**: Tự động kéo image Linux `x86_64` dựng sẵn bởi GitHub Actions (`ghcr.io/toiyeuyuriiiiionlinejudge/tyyoj-backend`, `tyyoj-judge`, `tyyoj-ide-runner`). **Máy chủ đích KHÔNG cần cài Rust, `cargo` hay `rustc`.**
 - **Build `npm` & Giao Diện Cục Bộ**: Chỉ tải qua **HTTPS** các kho mã nguồn nhẹ (`tyyoj-frontend`, `tyyoj-realtime`, `tyyoj-media`, `tyyoj-docs`) và biên dịch React 19 Vite + dịch vụ Node.js ngay trên máy chủ đích.
-- **Podman Rootless & Container Sao Lưu Tối Thiểu Quyền**: Vận hành 10 container gia cố bảo mật (gồm `tyyoj-backup-prod` chỉ đọc volume, không gắn `podman.sock`, chạy hằng ngày lúc `03:00 UTC+7`, lưu `7` ngày).
-- **100% Offline, Không CDN Ngoài**: Toàn bộ font, KaTeX, CodeMirror 6 và tài liệu Docsify đóng gói nội bộ hoàn toàn.
+- **Podman Rootless, Nâng Cấp An Toàn & Sao Lưu Tối Thiểu Quyền**: Vận hành 10 container gia cố bảo mật (gồm `tyyoj-backup-prod` chỉ đọc volume, không gắn `podman.sock`, chạy hằng ngày lúc `03:00 UTC+7`, lưu `7` ngày), hỗ trợ tùy biến thương hiệu 2 dòng trên Navbar và nâng cấp 1 lệnh `./update.sh` (ghép biến `.env.production` không ghi đè, sao lưu trước migrate, kiểm tra health và tự dọn image dư).
+- **100% Offline, Không CDN Ngoài**: Toàn bộ font, KaTeX / MathJax SVG nạp lười, CodeMirror 6 và tài liệu Docsify đóng gói nội bộ hoàn toàn.
 
 ---
 
