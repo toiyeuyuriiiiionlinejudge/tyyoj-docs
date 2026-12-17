@@ -10,7 +10,7 @@
 curl -fsSL https://raw.githubusercontent.com/toiyeuyuriiiiionlinejudge/tyyoj-installer/main/install.sh | bash
 ```
 
-Hỗ trợ nhập tương tác qua `/dev/tty` + mở `.env.production` bằng `nano`, hoặc chạy tự động bằng cờ (`--domain oj.example.com --port 7729 --tag v1.1.3 --no-edit`). Xem chi tiết toàn bộ biến tại [Tham chiếu `.env.production`, Thương hiệu & SEO](site/env-branding-seo.md).
+Hỗ trợ nhập tương tác qua `/dev/tty` + mở `.env.production` bằng `nano`, hoặc chạy tự động bằng cờ (`--domain oj.example.com --port 7729 --tag v1.1.4 --no-edit`). Xem chi tiết toàn bộ biến tại [Tham chiếu `.env.production`, Thương hiệu & SEO](site/env-branding-seo.md).
 
 ---
 
@@ -119,7 +119,7 @@ TYYOJ_HTTP_PORT=7729 TYYOJ_BRIDGE_PORT=9999 TYYOJ_IMAGE_TAG=latest \
    cp .env.production.example .env.production
    chmod 600 .env.production
    ```
-2. Điền chuỗi bí mật (`openssl rand -hex 32`), mật khẩu DB/Redis, tên miền công khai `TYYOJ_PUBLIC_DOMAIN`, cấu hình thương hiệu/SEO, `TYYOJ_DEFAULT_MATH_ENGINE` / `TYYOJ_MEDIA_MATH_ENGINE`, `TYYOJ_IMAGE_TAG=v1.1.3` và `TYYOJ_OWNER_*`. Xem đầy đủ tại [Tham chiếu `.env.production`, Thương hiệu & SEO](site/env-branding-seo.md).
+2. Điền chuỗi bí mật (`openssl rand -hex 32`), mật khẩu DB/Redis, tên miền công khai `TYYOJ_PUBLIC_DOMAIN`, cấu hình thương hiệu/SEO, `TYYOJ_DEFAULT_MATH_ENGINE` / `TYYOJ_MEDIA_MATH_ENGINE`, `TYYOJ_IMAGE_TAG=v1.1.4` và `TYYOJ_OWNER_*`. Xem đầy đủ tại [Tham chiếu `.env.production`, Thương hiệu & SEO](site/env-branding-seo.md).
 3. Triển khai:
    ```bash
    ./scripts/deploy_prebuilt.sh
@@ -130,10 +130,12 @@ Quy trình `./scripts/deploy_prebuilt.sh` thực hiện:
 2. Kiểm tra `.env.production` và các bí mật bắt buộc.
 3. Tải qua HTTPS các kho Node/Static nhẹ vào `./sources/` (`tyyoj-frontend`, `tyyoj-realtime`, `tyyoj-media`, `tyyoj-docs`).
 4. Chạy `npm ci --include=dev && npm run build` cục bộ trong `./sources/tyyoj-frontend` (dùng `--fast` để tái sử dụng `node_modules` khi `package-lock.json` không đổi).
-5. Kéo image Rust dựng sẵn từ `ghcr.io/toiyeuyuriiiiionlinejudge/*` (`tyyoj-backend`, `tyyoj-judge`, `tyyoj-ide-runner`) — **không chạy `cargo`** — và dựng local các container Node/Static/Backup.
+5. Kéo image Rust dựng sẵn từ `ghcr.io/toiyeuyuriiiiionlinejudge/*` (`tyyoj-backend`, `tyyoj-judge`, `tyyoj-ide-runner`) — **không chạy `cargo`** — gắn thẻ `localhost/tyyoj-judge:latest` và `localhost/tyyoj-ide-runner:latest`, đồng thời dựng local các container Node/Static/Backup.
 6. Khởi động PostgreSQL 17 & Redis 7.4, đồng bộ mật khẩu `tyyoj` qua socket cục bộ (`ALTER ROLE`) và kiểm tra xác thực TCP `scram-sha-256` trước khi migrate.
-7. Chạy migration SQLx (`001_initial_schema.sql`) và seed tài khoản `owner` ban đầu một lần duy nhất (dùng `--skip-migrate` khi chỉ cập nhật UI/Node nhanh).
-8. Khởi chạy đủ 10 container và kiểm tra `/api/v2/health` đạt `"status": "ok"`, `"environment": "production"`, `"ide_runner": "up"`, `"online_judges" >= 1`.
+7. Chạy migration SQLx (`001_initial_schema.sql` .. `004_managed_judges_and_ide_runners.sql`) và seed tài khoản `owner` ban đầu một lần duy nhất (dùng `--skip-migrate` khi chỉ cập nhật UI/Node nhanh).
+8. Khởi chạy 8 container lõi với **0 máy chấm & 0 IDE Runner mặc định**, kiểm tra `/api/v2/health` đạt `"status": "ok"`, `"database": "up"`, `"redis": "up"`, và tự động đồng bộ lại các máy chấm / IDE Runner đã cấu hình khi nâng cấp.
+
+> **[!TIP]** **Khởi tạo Máy chấm & IDE Runner lần đầu:** Đăng nhập `owner`, vào **Quản trị → Máy chấm & Ngôn ngữ** để tạo từng container Podman 1-1 riêng cho Máy chấm và Live Code IDE Runner kèm giới hạn `CPU`, `RAM`, `PIDs` và `Concurrency`. Lệnh `./update.sh` bảo toàn và nâng cấp các container này mà không làm mất worker.
 
 ---
 
@@ -149,8 +151,6 @@ curl -fsS "http://127.0.0.1:${HTTP_PORT}/api/v2/health" | jq -e '
   and .environment == "production"
   and .database == "up"
   and .redis == "up"
-  and .ide_runner == "up"
-  and (.online_judges >= 1)
 '
 curl -fsI "http://127.0.0.1:${HTTP_PORT}/docs/" | head -n 5
 ```

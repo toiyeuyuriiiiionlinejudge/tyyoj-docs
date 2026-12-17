@@ -10,7 +10,7 @@
 curl -fsSL https://raw.githubusercontent.com/toiyeuyuriiiiionlinejudge/tyyoj-installer/main/install.sh | bash
 ```
 
-Supports interactive `/dev/tty` prompts + opening `.env.production` in `nano`, or unattended CLI flags (`--domain oj.example.com --port 7729 --tag v1.1.3 --no-edit`). See [`.env.production`, Branding & SEO Guide](site/env-branding-seo.md) for all variables.
+Supports interactive `/dev/tty` prompts + opening `.env.production` in `nano`, or unattended CLI flags (`--domain oj.example.com --port 7729 --tag v1.1.4 --no-edit`). See [`.env.production`, Branding & SEO Guide](site/env-branding-seo.md) for all variables.
 
 ---
 
@@ -128,7 +128,7 @@ TYYOJ_HTTP_PORT=7729 TYYOJ_BRIDGE_PORT=9999 TYYOJ_IMAGE_TAG=latest \
    cp .env.production.example .env.production
    chmod 600 .env.production
    ```
-2. Set strong secrets (`openssl rand -hex 32`) for `TYYOJ_PG_PASSWORD`, `TYYOJ_REDIS_PASSWORD`, `TYYOJ_JWT_SECRET`, `TYYOJ_BRIDGE_SECRET`, `TYYOJ_CAMO_KEY`, `TYYOJ_INTERNAL_BROADCAST_SECRET`, `IDE_RUNNER_SECRET`, and `TYYOJ_CLOUDFLARED_ENCRYPTION_KEY`, plus `TYYOJ_PUBLIC_DOMAIN`, branding/SEO keys, `TYYOJ_DEFAULT_MATH_ENGINE` / `TYYOJ_MEDIA_MATH_ENGINE`, `TYYOJ_IMAGE_TAG=v1.1.3`, and `TYYOJ_OWNER_*`. See [`.env.production` Reference](site/env-branding-seo.md).
+2. Set strong secrets (`openssl rand -hex 32`) for `TYYOJ_PG_PASSWORD`, `TYYOJ_REDIS_PASSWORD`, `TYYOJ_JWT_SECRET`, `TYYOJ_BRIDGE_SECRET`, `TYYOJ_CAMO_KEY`, `TYYOJ_INTERNAL_BROADCAST_SECRET`, `IDE_RUNNER_SECRET`, and `TYYOJ_CLOUDFLARED_ENCRYPTION_KEY`, plus `TYYOJ_PUBLIC_DOMAIN`, branding/SEO keys, `TYYOJ_DEFAULT_MATH_ENGINE` / `TYYOJ_MEDIA_MATH_ENGINE`, `TYYOJ_IMAGE_TAG=v1.1.4`, and `TYYOJ_OWNER_*`. See [`.env.production` Reference](site/env-branding-seo.md).
 3. Deploy:
    ```bash
    ./scripts/deploy_prebuilt.sh
@@ -139,10 +139,12 @@ What `./scripts/deploy_prebuilt.sh` executes:
 2. Validates `.env.production` (`TYYOJ_ENV=production` and non-placeholder secrets).
 3. Clones/reads lightweight Node/Docs repos over HTTPS into `./sources/` (`tyyoj-frontend`, `tyyoj-realtime`, `tyyoj-media`, `tyyoj-docs`).
 4. Runs `npm ci --include=dev && npm run build` locally inside `./sources/tyyoj-frontend` (reuse cached `node_modules` with `--fast`).
-5. Pulls prebuilt Rust OCI images (`tyyoj-backend`, `tyyoj-judge`, `tyyoj-ide-runner`) from `ghcr.io/toiyeuyuriiiiionlinejudge/*` (never runs `cargo`) and builds local Node/Static/Backup images (`tyyoj-realtime`, `tyyoj-media`, `tyyoj-docs`, `tyyoj-backup`).
+5. Pulls prebuilt Rust OCI images (`tyyoj-backend`, `tyyoj-judge`, `tyyoj-ide-runner`) from `ghcr.io/toiyeuyuriiiiionlinejudge/*` (never runs `cargo`), tags `localhost/tyyoj-judge:latest` + `localhost/tyyoj-ide-runner:latest` for on-demand 1-to-1 provisioning, and builds local Node/Static/Backup images (`tyyoj-realtime`, `tyyoj-media`, `tyyoj-docs`, `tyyoj-backup`).
 6. Starts PostgreSQL 17 & Redis 7.4, synchronizes the `tyyoj` PostgreSQL role password idempotently via local socket (`ALTER ROLE`), and verifies real TCP `scram-sha-256` auth before running migrations.
-7. Runs embedded SQLx migrations (`001_initial_schema.sql`) and one-time initial owner + baseline language seeding (skip with `--skip-migrate` on fast code/UI redeploys).
-8. Starts all 10 containers and waits until `/api/v2/health` reports `"status": "ok"`, `"environment": "production"`, `"ide_runner": "up"`, and `"online_judges" >= 1`.
+7. Runs embedded SQLx migrations (`001_initial_schema.sql` .. `004_managed_judges_and_ide_runners.sql`) and one-time initial owner + baseline language seeding (skip with `--skip-migrate` on fast code/UI redeploys).
+8. Starts the 8 core containers with **0 default Judges & 0 default IDE Runners**, waits until `/api/v2/health` reports `"status": "ok"`, `"environment": "production"`, `"database": "up"`, `"redis": "up"`, and automatically reconciles any configured managed Judges / IDE Runners cleanly across upgrades.
+
+> **[!TIP]** **First-Time Judge & IDE Runner Provisioning:** Log in as `owner`, open **Admin -> Judges & IDE Runners**, and create dedicated 1-to-1 Podman containers for Judges and Live Code IDE Runners with custom `CPU`, `RAM`, `PIDs`, and `Concurrency` limits. `./update.sh` preserves all managed workers automatically across upgrades.
 
 ---
 
@@ -159,8 +161,6 @@ curl -fsS "http://127.0.0.1:${HTTP_PORT}/api/v2/health" | jq -e '
   and .environment == "production"
   and .database == "up"
   and .redis == "up"
-  and .ide_runner == "up"
-  and (.online_judges >= 1)
 '
 curl -fsI "http://127.0.0.1:${HTTP_PORT}/docs/" | head -n 5
 ```
