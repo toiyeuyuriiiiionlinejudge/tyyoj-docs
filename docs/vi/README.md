@@ -6,6 +6,12 @@ Chào mừng bạn đến với **Tài Liệu Product Dựng Sẵn (`/docs/`)** 
 
 Tài liệu này hướng dẫn vận hành kho [**Product gọn nhẹ (`toiyeuyuriiiiionlinejudge/tyyoj`)**](https://github.com/toiyeuyuriiiiionlinejudge/tyyoj) theo **Kiến trúc Hybrid Dựng Sẵn**:
 
+### Cài Đặt Một Lệnh Duy Nhất (`curl`)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/toiyeuyuriiiiionlinejudge/tyyoj-installer/main/install.sh | bash
+```
+
 ---
 
 ## Điểm Nổi Bật Của Bản Product
@@ -20,6 +26,7 @@ Tài liệu này hướng dẫn vận hành kho [**Product gọn nhẹ (`toiyeuy
 ## Điều Hướng Nhanh
 
 - [Hướng Dẫn Triển Khai Product Dựng Sẵn](PRODUCTION_SETUP.md)
+- [Tham Chiếu `.env.production`, Thương Hiệu & SEO](site/env-branding-seo.md)
 - [Tự Khởi Động Hệ Thống & Phục Hồi Sau Reboot](operations/auto-startup.md)
 - [Điều Phối Podman & Tùy Biến Cổng](site/deployment.md)
 - [Kiến Trúc Hệ Thống & Định Danh `{type}id`](site/architecture.md)

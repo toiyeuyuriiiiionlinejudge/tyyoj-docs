@@ -2,7 +2,15 @@
 
 > **[!NOTE]** **Distribution Model:** This guide covers installing **TYYOJ** via the lightweight Product repository ([**`toiyeuyuriiiiionlinejudge/tyyoj`**](https://github.com/toiyeuyuriiiiionlinejudge/tyyoj)): **prebuilt Rust OCI images from GHCR + local `npm` frontend/Node builds**.
 > **Rust / Cargo / `rustc` are NOT required on the target server.**
-> If you want to compile Rust from source or run the `:17729` source test harness, see [**`tyyoj-docs-src`**](https://github.com/toiyeuyuriiiiionlinejudge/tyyoj-docs-src) and [**`tyyoj-src`**](https://github.com/toiyeuyuriiiiionlinejudge/tyyoj-src).
+> If you want to compile Rust from source, see [**`tyyoj-docs-src`**](https://github.com/toiyeuyuriiiiionlinejudge/tyyoj-docs-src) and [**`tyyoj-src`**](https://github.com/toiyeuyuriiiiionlinejudge/tyyoj-src).
+
+### Quickest Method — 1-Line All-in-One `curl` Installer
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/toiyeuyuriiiiionlinejudge/tyyoj-installer/main/install.sh | bash
+```
+
+Supports interactive `/dev/tty` prompts + opening `.env.production` in `nano`, or unattended CLI flags (`--domain oj.example.com --port 7729 --tag v1.1.0 --no-edit`). See [`.env.production`, Branding & SEO Guide](site/env-branding-seo.md) for all variables.
 
 ---
 
@@ -120,9 +128,8 @@ TYYOJ_HTTP_PORT=7729 TYYOJ_BRIDGE_PORT=9999 TYYOJ_IMAGE_TAG=latest \
    cp .env.production.example .env.production
    chmod 600 .env.production
    ```
-2. Set strong 64-hex secrets (`openssl rand -hex 32`) for `TYYOJ_SESSION_SECRET`, `TYYOJ_BRIDGE_AUTH_KEY`, `TYYOJ_INTERNAL_BROADCAST_SECRET`, `IDE_RUNNER_SECRET`, `TYYOJ_CLOUDFLARED_ENCRYPTION_KEY`, and `CAMO_KEY`.
-3. Set strong database/Redis passwords matching `TYYOJ_DATABASE_URL` and `TYYOJ_REDIS_URL`, and configure `TYYOJ_HTTP_PORT` (default `7729`), `TYYOJ_BRIDGE_PORT` (default `9999`), `TYYOJ_PUBLIC_URL`, `TYYOJ_IMAGE_TAG` (default `latest`), and one-time `INITIAL_OWNER_*` credentials.
-4. Deploy:
+2. Set strong secrets (`openssl rand -hex 32`) for `TYYOJ_PG_PASSWORD`, `TYYOJ_REDIS_PASSWORD`, `TYYOJ_JWT_SECRET`, `TYYOJ_BRIDGE_SECRET`, `TYYOJ_CAMO_KEY`, `TYYOJ_INTERNAL_BROADCAST_SECRET`, `IDE_RUNNER_SECRET`, and `TYYOJ_CLOUDFLARED_ENCRYPTION_KEY`, plus `TYYOJ_PUBLIC_DOMAIN`, branding/SEO keys, `TYYOJ_IMAGE_TAG=v1.1.0`, and `TYYOJ_OWNER_*`. See [`.env.production` Reference](site/env-branding-seo.md).
+3. Deploy:
    ```bash
    ./scripts/deploy_prebuilt.sh
    ```

@@ -6,6 +6,12 @@ Welcome to the official **Prebuilt Product Documentation (`/docs/`)** for **Toi 
 
 This edition guides operators deploying the lightweight [**Product repository (`toiyeuyuriiiiionlinejudge/tyyoj`)**](https://github.com/toiyeuyuriiiiionlinejudge/tyyoj) using the **Hybrid Prebuilt Architecture**:
 
+### One-Line All-in-One Installer (`curl`)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/toiyeuyuriiiiionlinejudge/tyyoj-installer/main/install.sh | bash
+```
+
 ---
 
 ## Hybrid Prebuilt Highlights
@@ -20,6 +26,7 @@ This edition guides operators deploying the lightweight [**Product repository (`
 ## Quick Navigation
 
 - [Prebuilt Product Setup Guide](PRODUCTION_SETUP.md)
+- [`.env.production` Reference, Branding & SEO](site/env-branding-seo.md)
 - [Full-System Auto-Startup & Reboot Recovery](operations/auto-startup.md)
 - [Podman Orchestration & Configurable Ports](site/deployment.md)
 - [System Architecture & `{type}id` Schema](site/architecture.md)
